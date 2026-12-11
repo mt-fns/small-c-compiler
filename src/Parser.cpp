@@ -249,7 +249,13 @@ std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
 }
 
 std::unique_ptr<Decl> Parser::parseTtyidPair() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Type> tAST = parseTyyDecl();
+    std::unique_ptr<Ident> iAST;
+    parseDeclarator(tAST, iAST);
+    finish(pos);
+    return std::make_unique<ParaDecl>(std::move(tAST), std::move(iAST), pos);
 }
 
 std::unique_ptr<Type> Parser::parseTyyDecl() {
