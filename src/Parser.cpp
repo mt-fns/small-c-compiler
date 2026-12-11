@@ -6,6 +6,12 @@
 #include "ASTs/DeclList.h"
 #include "ASTs/EmptyDeclList.h"
 #include "ASTs/FuncDecl.h"
+#include "ASTs/VoidType.h"
+#include "ASTs/IntType.h"
+#include "ASTs/FloatType.h"
+#include "ASTs/EmptyExpr.h"
+#include "ASTs/ArrayType.h"
+
 
 Parser::Parser(Scanner& scanner, ErrorReporter& reporter) :
     scanner{scanner},
@@ -126,22 +132,94 @@ void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Iden
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseDeclStmt(bool isGlobal) {
-    return nullptr;
+    std::unique_ptr<Type> tAST = parseTyyDecl();
+    std::unique_ptr<ASTList<Decl>> dlAST = parseInitList(*tAST, isGlobal);
+    match(Token::SEMICOLON);
+    return dlAST;
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseInitList(const Type& tAST, bool isGlobal) {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Decl> dAST = parseInitDecl(tAST, isGlobal);
+
+    std::unique_ptr<ASTList<Decl>> next;
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        next = parseInitList(tAST, isGlobal);
+    } else {
+        next = std::make_unique<EmptyDeclList>(dummyPos);
+    }
+
+    finish(pos);
+    return std::make_unique<DeclList>(std::move(dAST), std::move(next), pos);
 }
 
+static std::unique_ptr<Type> copyType(const Type& t) {
+    if (dynamic_cast<const IntType*>(&t)) {
+        return std::make_unique<IntType>(t.position);
+    }
+    if (dynamic_cast<const FloatType*>(&t)) {
+        return std::make_unique<FloatType>(t.position);
+    }
+    return std::make_unique<VoidType>(t.position);
+}
+
+
 std::unique_ptr<Decl> Parser::parseInitDecl(const Type& tAST, bool isGlobal) {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Type> tCopy = copyType(tAST);
+    std::unique_ptr<Ident> iAST;
+    parseDeclarator(tCopy, iAST);
+    std::unique_ptr<Expr> eAST;
+    if (currentToken.kind == Token::EQ) {
+        match(Token::EQ);
+        eAST = parseInitialiser();
+    } else {
+        Position emptyPos;
+        eAST = std::make_unique<EmptyExpr>(emptyPos);
+    }
+    finish(pos);
+    if (isGlobal) {
+        return std::make_unique<GlobalVarDecl>(std::move(tCopy), std::move(iAST), std::move(eAST), pos);
+    }
+    return std::make_unique<LocalVarDecl>(std::move(tCopy), std::move(iAST), std::move(eAST), pos);
 }
 
 void Parser::parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST) {
+    iAST = parseIdentifier();
+    if (currentToken.kind == Token::LBRACKET) {
+        Position arrPos;
+        start(arrPos);
+        match(Token::LBRACKET);
+        std::unique_ptr<Expr> sizeAST;
+        if (currentToken.kind == Token::INTLITERAL) {
+            Position litPos = currentToken.position;
+            std::string spelling = currentToken.spelling;
+            match(Token::INTLITERAL);
+            sizeAST = std::make_unique<IntExpr>(std::make_unique<IntLiteral>(spelling, litPos), litPos);
+        } else {
+            Position emptyPos;
+            sizeAST = std::make_unique<EmptyExpr>(emptyPos);
+        }
+        match(Token::RBRACKET);
+        finish(arrPos);
+        tAST = std::make_unique<ArrayType>(std::move(tAST), std::move(sizeAST), arrPos);
+    }
 }
 
 std::unique_ptr<Expr> Parser::parseInitialiser() {
-    return nullptr;
+    if (currentToken.kind == Token::LCURLY) {
+        Position pos;
+        start(pos);
+        match(Token::LCURLY);
+        std::unique_ptr<ASTList<Expr>> elAST = parseExprList();
+        match(Token::RCURLY);
+        finish(pos);
+        return std::make_unique<ArrayInitExpr>(std::move(elAST), pos);
+    }
+    return parseExpression();
 }
 
 std::unique_ptr<Stmt> Parser::parseCompoundStmt() {
@@ -241,15 +319,52 @@ std::unique_ptr<Expr> Parser::parsePrimLiteral() {
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Decl> head = parseTtyidPair();
+
+    std::unique_ptr<ASTList<Decl>> next;
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        next = parseTtyidPairList();
+    } else {
+        Position emptyPos;
+        next = std::make_unique<EmptyParaList>(emptyPos);
+    }
+    finish(pos);
+    return std::make_unique<ParaList>(std::move(head), std::move(next), pos);
 }
 
 std::unique_ptr<Decl> Parser::parseTtyidPair() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Type> tAST = parseTyyDecl();
+    std::unique_ptr<Ident> iAST;
+    parseDeclarator(tAST, iAST);
+    finish(pos);
+    return std::make_unique<ParaDecl>(std::move(tAST), std::move(iAST), pos);
 }
 
 std::unique_ptr<Type> Parser::parseTyyDecl() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    switch (currentToken.kind) {
+        case Token::VOID:
+            match(Token::VOID);
+            finish(pos);
+            return std::make_unique<VoidType>(pos);
+        case Token::INT:
+            match(Token::INT);
+            finish(pos);
+            return std::make_unique<IntType>(pos);
+        case Token::FLOAT:
+            match(Token::FLOAT);
+            finish(pos);
+            return std::make_unique<FloatType>(pos);
+        default:
+            syntacticError("Failed Parsing Type", currentToken.spelling);
+            return nullptr;
+    }
 }
 
 std::unique_ptr<Ident> Parser::parseIdentifier() {
