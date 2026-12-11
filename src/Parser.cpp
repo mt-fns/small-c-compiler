@@ -136,7 +136,20 @@ std::unique_ptr<ASTList<Decl>> Parser::parseDeclStmt(bool isGlobal) {
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseInitList(const Type& tAST, bool isGlobal) {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Decl> dAST = parseInitDecl(tAST, isGlobal);
+
+    std::unique_ptr<ASTList<Decl>> next;
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        next = parseInitList(tAST, isGlobal);
+    } else {
+        next = std::make_unique<EmptyDeclList>(dummyPos);
+    }
+
+    finish(pos);
+    return std::make_unique<DeclList>(std::move(dAST), std::move(next), pos);
 }
 
 static std::unique_ptr<Type> copyType(const Type& t) {
