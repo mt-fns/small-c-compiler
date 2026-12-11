@@ -33,6 +33,8 @@
 #include "ASTs/VoidType.h"
 #include "ASTs/IntType.h"
 #include "ASTs/FloatType.h"
+#include "ASTs/EmptyExpr.h"
+#include "ASTs/ArrayType.h"
 
 
 Parser::Parser(Scanner& scanner, ErrorReporter& reporter) :
@@ -226,8 +228,26 @@ std::unique_ptr<Decl> Parser::parseInitDecl(const Type& tAST, bool isGlobal) {
     return nullptr;
 }
 
-std::unique_ptr<ParaDecl> Parser::parseDeclarator(std::unique_ptr<Type> tAST, Position& declPos, bool isInitDecl) {
-    return nullptr;
+void Parser::parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST) {
+    iAST = parseIdentifier();
+    if (currentToken.kind == Token::LBRACKET) {
+        Position arrPos;
+        start(arrPos);
+        match(Token::LBRACKET);
+        std::unique_ptr<Expr> sizeAST;
+        if (currentToken.kind == Token::INTLITERAL) {
+            Position litPos = currentToken.position;
+            std::string spelling = currentToken.spelling;
+            match(Token::INTLITERAL);
+            sizeAST = std::make_unique<IntExpr>(std::make_unique<IntLiteral>(spelling, litPos), litPos);
+        } else {
+            Position emptyPos;
+            sizeAST = std::make_unique<EmptyExpr>(emptyPos);
+        }
+        match(Token::RBRACKET);
+        finish(arrPos);
+        tAST = std::make_unique<ArrayType>(std::move(tAST), std::move(sizeAST), arrPos);
+    }
 }
 
 std::unique_ptr<Expr> Parser::parseInitialiser() {
