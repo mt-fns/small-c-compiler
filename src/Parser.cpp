@@ -173,7 +173,7 @@ std::unique_ptr<Expr> Parser::parseInitialiser() {
         std::unique_ptr<ASTList<Expr>> elAST = parseExprList();
         match(Token::RCURLY);
         finish(pos);
-        return std::make_unique<InitExpr>(std::move(elAST), pos);
+        return std::make_unique<ArrayInitExpr>(std::move(elAST), pos);
     }
     return parseExpression();
 }
