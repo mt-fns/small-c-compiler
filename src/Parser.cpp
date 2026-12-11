@@ -132,7 +132,10 @@ void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Iden
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseDeclStmt(bool isGlobal) {
-    return nullptr;
+    std::unique_ptr<Type> tAST = parseTyyDecl();
+    std::unique_ptr<ASTList<Decl>> dlAST = parseInitList(*tAST, isGlobal);
+    match(Token::SEMICOLON);
+    return dlAST;
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseInitList(const Type& tAST, bool isGlobal) {
