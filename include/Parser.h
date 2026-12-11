@@ -23,6 +23,8 @@
 #include "ASTs/StringLiteral.h"
 #include "ASTs/Type.h"
 #include "ASTs/ParaDecl.h"
+#include "ASTs/ParaList.h"
+#include "ASTs/EmptyParaList.h"
 
 class Parser {
     public:

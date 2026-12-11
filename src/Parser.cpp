@@ -245,7 +245,20 @@ std::unique_ptr<Expr> Parser::parsePrimLiteral() {
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Decl> head = parseTtyidPair();
+
+    std::unique_ptr<ASTList<Decl>> next;
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        next = parseTtyidPairList();
+    } else {
+        Position emptyPos;
+        next = std::make_unique<EmptyParaList>(emptyPos);
+    }
+    finish(pos);
+    return std::make_unique<ParaList>(std::move(head), std::move(next), pos);
 }
 
 std::unique_ptr<Decl> Parser::parseTtyidPair() {
