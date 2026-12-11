@@ -6,6 +6,10 @@
 #include "ASTs/DeclList.h"
 #include "ASTs/EmptyDeclList.h"
 #include "ASTs/FuncDecl.h"
+#include "ASTs/VoidType.h"
+#include "ASTs/IntType.h"
+#include "ASTs/FloatType.h"
+
 
 Parser::Parser(Scanner& scanner, ErrorReporter& reporter) :
     scanner{scanner},
@@ -249,7 +253,25 @@ std::unique_ptr<Decl> Parser::parseTtyidPair() {
 }
 
 std::unique_ptr<Type> Parser::parseTyyDecl() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    switch (currentToken.kind) {
+        case Token::VOID:
+            match(Token::VOID);
+            finish(pos);
+            return std::make_unique<VoidType>(pos);
+        case Token::INT:
+            match(Token::INT);
+            finish(pos);
+            return std::make_unique<IntType>(pos);
+        case Token::FLOAT:
+            match(Token::FLOAT);
+            finish(pos);
+            return std::make_unique<FloatType>(pos);
+        default:
+            syntacticError("Failed Parsing Type", currentToken.spelling);
+            return nullptr;
+    }
 }
 
 std::unique_ptr<Ident> Parser::parseIdentifier() {
