@@ -140,7 +140,24 @@ std::unique_ptr<ASTList<Decl>> Parser::parseInitList(const Type& tAST, bool isGl
 }
 
 std::unique_ptr<Decl> Parser::parseInitDecl(const Type& tAST, bool isGlobal) {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Type> tCopy = tAST.clone();
+    std::unique_ptr<Ident> iAST;
+    parseDeclarator(tCopy, iAST);
+    std::unique_ptr<Expr> eAST;
+    if (currentToken.kind == Token::EQ) {
+        match(Token::EQ);
+        eAST = parseInitialiser();
+    } else {
+        Position emptyPos;
+        eAST = std::make_unique<EmptyExpr>(emptyPos);
+    }
+    finish(pos);
+    if (isGlobal) {
+        return std::make_unique<GlobalVarDecl>(std::move(tCopy), std::move(iAST), std::move(eAST), pos);
+    }
+    return std::make_unique<LocalVarDecl>(std::move(tCopy), std::move(iAST), std::move(eAST), pos);
 }
 
 void Parser::parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST) {

@@ -27,6 +27,8 @@
 #include "ASTs/EmptyParaList.h"
 #include "ASTs/IntExpr.h"
 #include "ASTs/ArrayInitExpr.h"
+#include "ASTs/GlobalVarDecl.h"
+#include "ASTs/LocalVarDecl.h"
 
 class Parser {
     public:
