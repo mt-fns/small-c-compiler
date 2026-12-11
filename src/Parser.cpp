@@ -166,7 +166,16 @@ void Parser::parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>
 }
 
 std::unique_ptr<Expr> Parser::parseInitialiser() {
-    return nullptr;
+    if (currentToken.kind == Token::LCURLY) {
+        Position pos;
+        start(pos);
+        match(Token::LCURLY);
+        std::unique_ptr<ASTList<Expr>> elAST = parseExprList();
+        match(Token::RCURLY);
+        finish(pos);
+        return std::make_unique<InitExpr>(std::move(elAST), pos);
+    }
+    return parseExpression();
 }
 
 std::unique_ptr<Stmt> Parser::parseCompoundStmt() {

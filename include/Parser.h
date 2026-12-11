@@ -26,6 +26,7 @@
 #include "ASTs/ParaList.h"
 #include "ASTs/EmptyParaList.h"
 #include "ASTs/IntExpr.h"
+#include "ASTs/ArrayInitExpr.h"
 
 class Parser {
     public:
