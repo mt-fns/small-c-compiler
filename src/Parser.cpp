@@ -447,8 +447,11 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     }
 }
 
-std::unique_ptr<Expr> Parser::parsePrimExpr() {
-    return nullptr;
+std::unique_ptr<Expr> Parser::parsePrimExpr() {    
+    match(Token::LPAREN);
+    std::unique_ptr<Expr> eAST = parseExpression();
+    match(Token::RPAREN);
+    return eAST;
 }
 
 std::unique_ptr<Expr> Parser::parsePrimIdent() {
