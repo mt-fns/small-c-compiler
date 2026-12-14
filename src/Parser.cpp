@@ -307,48 +307,169 @@ std::unique_ptr<Expr> Parser::parseInitialiser() {
     return parseExpression();
 }
 
-std::unique_ptr<Stmt> Parser::parseCompoundStmt() {
-    return nullptr;
-}
 
-std::unique_ptr<ASTList<Decl>> Parser::parseDeclStmtList() {
-    return nullptr;
+std::unique_ptr<Stmt> Parser::parseCompoundStmt() {
+    Position pos;
+    start(pos);
+    match(Token::LCURLY);
+    std::unique_ptr<ASTList<Decl>> dlAST = std::make_unique<EmptyDeclList>(dummyPos);
+    while (currentToken.kind == Token::VOID ||
+           currentToken.kind == Token::INT ||
+           currentToken.kind == Token::FLOAT) {
+        dlAST = concatDeclLists(std::move(dlAST), parseDeclStmt(false));
+    }
+    std::unique_ptr<ASTList<Stmt>> slAST = parseStmtList();
+
+    match(Token::RCURLY);
+    finish(pos);
+
+    if (dlAST->isEmpty() && slAST->isEmpty()) {
+        return std::make_unique<EmptyCompStmt>(pos);
+    }
+    return std::make_unique<CompoundStmt>(std::move(dlAST), std::move(slAST), pos);
 }
 
 std::unique_ptr<ASTList<Stmt>> Parser::parseStmtList() {
-    return nullptr;
+    // no statements left
+    if (currentToken.kind == Token::RCURLY ||
+        currentToken.kind == Token::END_OF_FILE) {
+        return std::make_unique<EmptyStmtList>(dummyPos);
+    }
+
+    Position pos;
+    start(pos);
+    std::unique_ptr<Stmt> sAST = parseStatement();
+    std::unique_ptr<ASTList<Stmt>> next = parseStmtList();  // the rest
+    finish(pos);
+    return std::make_unique<StmtList>(std::move(sAST), std::move(next), pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseStatement() {
-    return nullptr;
+    switch (currentToken.kind) {
+        case Token::LCURLY:   return parseCompoundStmt();
+        case Token::IF:       return parseIfStmt();
+        case Token::FOR:      return parseForStmt();
+        case Token::WHILE:    return parseWhileStmt();
+        case Token::BREAK:    return parseBreakStmt();
+        case Token::CONTINUE: return parseContinueStmt();
+        case Token::RETURN:   return parseReturnStmt();
+        default:              return parseExprStmt();
+    }
 }
 
 std::unique_ptr<Stmt> Parser::parseIfStmt() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    match(Token::IF);
+    match(Token::LPAREN);
+    std::unique_ptr<Expr> eAST = parseExpression();
+    match(Token::RPAREN);
+    std::unique_ptr<Stmt> s1AST = parseStatement();
+
+    if (currentToken.kind == Token::ELSE) {
+        match(Token::ELSE);
+        std::unique_ptr<Stmt> s2AST = parseStatement();
+        finish(pos);
+        return std::make_unique<IfStmt>(std::move(eAST), std::move(s1AST), std::move(s2AST), pos);
+    }
+
+    finish(pos);
+    return std::make_unique<IfStmt>(std::move(eAST), std::move(s1AST), pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseForStmt() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    match(Token::FOR);
+    match(Token::LPAREN);
+    std::unique_ptr<Expr> e1AST;
+    if (currentToken.kind == Token::SEMICOLON) {
+        e1AST = std::make_unique<EmptyExpr>(dummyPos);
+    } else {
+        e1AST = parseExpression();
+    }
+    match(Token::SEMICOLON);
+    std::unique_ptr<Expr> e2AST;
+    if (currentToken.kind == Token::SEMICOLON) {
+        e2AST = std::make_unique<EmptyExpr>(dummyPos);
+    } else {
+        e2AST = parseExpression();
+    }
+    match(Token::SEMICOLON);
+    std::unique_ptr<Expr> e3AST;
+    if (currentToken.kind == Token::RPAREN) {   // note: ')' not ';'
+        e3AST = std::make_unique<EmptyExpr>(dummyPos);
+    } else {
+        e3AST = parseExpression();
+    }
+    match(Token::RPAREN);
+    std::unique_ptr<Stmt> sAST = parseStatement();
+    finish(pos);
+    return std::make_unique<ForStmt>(std::move(e1AST), std::move(e2AST), std::move(e3AST), std::move(sAST), pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseWhileStmt() {
-   
+    Position pos;
+    start(pos);
+    match(Token::WHILE);
+    match(Token::LPAREN);
+    std::unique_ptr<Expr> eAST = parseExpression();
+    match(Token::RPAREN);
+    std::unique_ptr<Stmt> sAST = parseStatement();
+    finish(pos);
+    return std::make_unique<WhileStmt>(std::move(eAST), std::move(sAST), pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseBreakStmt() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    match(Token::BREAK);
+    match(Token::SEMICOLON);
+    finish(pos);
+    return std::make_unique<BreakStmt>(pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseContinueStmt() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    match(Token::CONTINUE);
+    match(Token::SEMICOLON);
+    finish(pos);
+    return std::make_unique<ContinueStmt>(pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseReturnStmt() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    match(Token::RETURN);
+
+    std::unique_ptr<Expr> eAST;
+    if (currentToken.kind == Token::SEMICOLON) {
+        eAST = std::make_unique<EmptyExpr>(dummyPos);
+    } else {
+        eAST = parseExpression();
+    }
+
+    match(Token::SEMICOLON);
+    finish(pos);
+    return std::make_unique<ReturnStmt>(std::move(eAST), pos);
 }
 
 std::unique_ptr<Stmt> Parser::parseExprStmt() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    std::unique_ptr<Expr> eAST;
+    if (currentToken.kind == Token::SEMICOLON) {
+        eAST = std::make_unique<EmptyExpr>(dummyPos);
+    } else {
+        eAST = parseExpression();
+    }
+
+    match(Token::SEMICOLON);
+    finish(pos);
+    return std::make_unique<ExprStmt>(std::move(eAST), pos);
+
 }
 
 std::unique_ptr<ASTList<Expr>> Parser::parseExprList() {
