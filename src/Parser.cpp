@@ -423,13 +423,28 @@ std::unique_ptr<Expr> Parser::parseUnary() {
         return parsePrimary();
 
     } else {
-        syntacticError("parse error", currentToken.spelling);
+        syntacticError("parse error (unary)", currentToken.spelling);
         // no return handled
     }
 }
 
 std::unique_ptr<Expr> Parser::parsePrimary() {
-    return nullptr;
+    switch (currentToken.kind) {
+        case Token::LPAREN:
+            return parsePrimExpr();
+
+        case Token::ID:
+            return parsePrimIdent();
+
+        case Token::INTLITERAL:
+        case Token::FLOATLITERAL:
+        case Token::STRINGLITERAL:
+            return parsePrimLiteral();
+
+        default:
+            syntacticError("parse error (primary)", currentToken.spelling);
+            // no return handled
+    }
 }
 
 std::unique_ptr<Expr> Parser::parsePrimExpr() {
