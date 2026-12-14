@@ -13,6 +13,10 @@
 #include "ASTs/ParaList.h"
 #include "ASTs/EmptyParaList.h"
 #include "ASTs/UnaryExpr.h"
+#include "ASTs/CallExpr.h"
+#include "ASTs/SimpleVar.h"
+#include "ASTs/ArrayExpr.h"
+#include "ASTs/VarExpr.h"
 
 
 #include <bits/types/FILE.h>
@@ -455,7 +459,37 @@ std::unique_ptr<Expr> Parser::parsePrimExpr() {
 }
 
 std::unique_ptr<Expr> Parser::parsePrimIdent() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    std::unique_ptr<Ident> iAST = parseIdentifier();
+    Position identPos = iAST->positon;
+
+    if (currentToken.kind == Token::LPAREN) {
+        match(Token::LPAREN);
+        std::unique_ptr<ASTList<Arg>> argAST;
+        if (currentToken.kind != Token::RPAREN) {
+            argAST = parseExprList();
+        } else {
+            // sentinel to indicate end of list
+            argAST = std::make_unique<EmptyParaList>(dummyPos);
+        }
+        match(Token::RPAREN);
+        finish(pos);
+        return std::make_unique<CallExpr>(std::move(iAST), std::move(argAST), pos);
+
+    } else if (currentToken.kind == Token::LBRACKET) {
+        match(Token::LBRACKET);
+        std::unique_ptr<Expr> eAST = parseExpression();
+        match(Token::RBRACKET);
+        finish(pos);
+        std::unique_ptr<Var> vAST = std::make_unique<SimpleVar>(std::move(iAST), identPos);
+        return std::make_unique<ArrayExpr>(std::move(vAST), std::move(eAST), pos);
+    }
+
+    finish(pos);
+    std::unique_ptr<Var> vAST = std::make_unique<SimpleVar>(std::move(iAST), identPos);
+    return std::make_unique<VarExpr>(vAST, pos);
 }
 
 std::unique_ptr<Expr> Parser::parsePrimLiteral() {
