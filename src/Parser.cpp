@@ -1,11 +1,21 @@
 #include "Parser.h"
+#include "ASTs/Expr.h"
+#include "ASTs/Stmt.h"
 #include "Position.h"
+#include "ASTs/WhileStmt.h"
 #include "SyntaxError.h"
 #include "Token.h"
 
+#include "ASTs/BinaryExpr.h"
 #include "ASTs/DeclList.h"
 #include "ASTs/EmptyDeclList.h"
 #include "ASTs/FuncDecl.h"
+#include "ASTs/ParaList.h"
+#include "ASTs/EmptyParaList.h"
+
+#include <bits/types/FILE.h>
+#include <memory>
+#include <utility>
 
 Parser::Parser(Scanner& scanner, ErrorReporter& reporter) :
     scanner{scanner},
@@ -58,8 +68,11 @@ void Parser::copyStart(const Position& from, Position& to) {
     to.charStart = from.charStart;
 }
 
+// builds an Operator node from the current token, then moves past it
 std::unique_ptr<Operator> Parser::acceptOperator() {
-    return nullptr;
+    auto opAST = std::make_unique<Operator>(currentToken.spelling, currentToken.position);
+    accept();
+    return opAST;
 }
 
 std::unique_ptr<ASTList<Decl>> Parser::concatDeclLists(std::unique_ptr<ASTList<Decl>> left, std::unique_ptr<ASTList<Decl>> right) {
@@ -125,6 +138,51 @@ std::unique_ptr<Decl> Parser::parseFunDefinition() {
 void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST) {
 }
 
+std::unique_ptr<ASTList<Decl>> Parser::parseParaList() {
+    Position formalsPos;
+    start(formalsPos);
+
+    match(Token::LPAREN);
+
+    // no parameters
+    if (currentToken.kind == Token::RPAREN) {
+        match(Token::RPAREN);
+        finish(formalsPos);
+        return std::make_unique<EmptyParaList>(formalsPos);
+    }
+
+    std::unique_ptr<ASTList<Decl>> plAST = parseTtyidPairList();
+    match(Token::RPAREN);
+    return plAST;
+}
+
+// tyyid-pair { ',' tyyid-pair }
+std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
+    Position listPos;
+    start(listPos);
+
+    // parse current
+    std::unique_ptr<Decl> pAST = parseTtyidPair();
+
+    // then parse the rest of the list
+    std::unique_ptr<ASTList<Decl>> restAST;
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        restAST = parseTtyidPairList();
+    } else {
+        // every AST List node we have will have a dummy node at the end 
+        // instead of a nullptr. this signifies the end of our parameter list.
+        // dummyPos is a fake position node since EmptyParaList doesn't actually 
+        // have a source position.
+        restAST = std::make_unique<EmptyParaList>(dummyPos);
+    }
+
+    finish(listPos);
+    return std::make_unique<ParaList>(std::move(pAST), std::move(restAST), listPos);
+}
+
+
+
 std::unique_ptr<ASTList<Decl>> Parser::parseDeclStmt(bool isGlobal) {
     return nullptr;
 }
@@ -137,7 +195,8 @@ std::unique_ptr<Decl> Parser::parseInitDecl(const Type& tAST, bool isGlobal) {
     return nullptr;
 }
 
-void Parser::parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST) {
+std::unique_ptr<ParaDecl> Parser::parseDeclarator(std::unique_ptr<Type> tAST, Position& declPos, bool isInitDecl) {
+    return nullptr;
 }
 
 std::unique_ptr<Expr> Parser::parseInitialiser() {
@@ -145,6 +204,14 @@ std::unique_ptr<Expr> Parser::parseInitialiser() {
 }
 
 std::unique_ptr<Stmt> Parser::parseCompoundStmt() {
+    return nullptr;
+}
+
+std::unique_ptr<ASTList<Decl>> Parser::parseDeclStmtList() {
+    return nullptr;
+}
+
+std::unique_ptr<ASTList<Stmt>> Parser::parseStmtList() {
     return nullptr;
 }
 
@@ -161,7 +228,7 @@ std::unique_ptr<Stmt> Parser::parseForStmt() {
 }
 
 std::unique_ptr<Stmt> Parser::parseWhileStmt() {
-    return nullptr;
+   
 }
 
 std::unique_ptr<Stmt> Parser::parseBreakStmt() {
@@ -188,6 +255,14 @@ std::unique_ptr<ASTList<Arg>> Parser::parseArgList() {
     return nullptr;
 }
 
+std::unique_ptr<ASTList<Arg>> Parser::parseProperArgList() {
+    return nullptr;
+}
+
+std::unique_ptr<Arg> Parser::parseArg() {
+    return nullptr;
+}
+
 std::unique_ptr<Expr> Parser::parseExpression() {
     return nullptr;
 }
@@ -197,27 +272,126 @@ std::unique_ptr<Expr> Parser::parseAssignExpr() {
 }
 
 std::unique_ptr<Expr> Parser::parseLogOrExpr() {
-    return nullptr;
+    Position startPos;
+    start(startPos);
+
+    std::unique_ptr<Expr> exprAST = parseLogAndExpr();
+
+    while (currentToken.kind == Token::OROR) {
+        std::unique_ptr<Operator> opAST = acceptOperator();
+        std::unique_ptr<Expr> e2AST = parseLogAndExpr();
+
+        Position binPos;
+        copyStart(startPos, binPos);
+        finish(binPos);
+
+        exprAST = std::make_unique<BinaryExpr>(std::move(exprAST), std::move(opAST), std::move(e2AST), binPos);
+    }
+
+    return exprAST;
 }
 
 std::unique_ptr<Expr> Parser::parseLogAndExpr() {
-    return nullptr;
+    Position startPos;
+    start(startPos);
+
+    std::unique_ptr<Expr> exprAST = parseEqOpExpr();
+
+    while (currentToken.kind == Token::ANDAND) {
+        std::unique_ptr<Operator> opAST = acceptOperator();
+        std::unique_ptr<Expr> e2AST = parseEqOpExpr();
+
+        Position binPos;
+        copyStart(startPos, binPos);
+        finish(binPos);
+
+        exprAST = std::make_unique<BinaryExpr>(std::move(exprAST), std::move(opAST), std::move(e2AST), binPos);
+    }
+
+    return exprAST;
 }
 
 std::unique_ptr<Expr> Parser::parseEqOpExpr() {
-    return nullptr;
+    Position startPos;
+    start(startPos);
+
+    std::unique_ptr<Expr> exprAST = parseRelopExpr();
+
+    while (currentToken.kind == Token::EQEQ || currentToken.kind == Token::NOTEQ) {
+        std::unique_ptr<Operator> opAST = acceptOperator();
+        std::unique_ptr<Expr> e2AST = parseRelopExpr();
+
+        Position binPos;
+        copyStart(startPos, binPos);
+        finish(binPos);
+
+        exprAST = std::make_unique<BinaryExpr>(std::move(exprAST), std::move(opAST), std::move(e2AST), binPos);
+    }
+
+    return exprAST;
 }
 
 std::unique_ptr<Expr> Parser::parseRelopExpr() {
-    return nullptr;
+    Position startPos;
+    start(startPos);
+
+    std::unique_ptr<Expr> exprAST = parseAddExpr();
+
+    while (currentToken.kind == Token::LT || currentToken.kind == Token::LTEQ ||
+           currentToken.kind == Token::GT || currentToken.kind == Token::GTEQ) {
+        std::unique_ptr<Operator> opAST = acceptOperator();
+        std::unique_ptr<Expr> e2AST = parseAddExpr();
+
+        Position binPos;
+        copyStart(startPos, binPos);
+        finish(binPos);
+
+        exprAST = std::make_unique<BinaryExpr>(std::move(exprAST), std::move(opAST), std::move(e2AST), binPos);
+    }
+
+    return exprAST;
 }
 
+// add-expr ::= mult-expr { ( '+' | '-' ) mult-expr }
 std::unique_ptr<Expr> Parser::parseAddExpr() {
-    return nullptr;
+    Position startPos;
+    start(startPos);
+
+    std::unique_ptr<Expr> exprAST = parseMultExpr();
+
+    while (currentToken.kind == Token::PLUS || currentToken.kind == Token::MINUS) {
+        std::unique_ptr<Operator> opAST = acceptOperator();
+        std::unique_ptr<Expr> e2AST = parseMultExpr();
+
+        Position binPos;
+        copyStart(startPos, binPos);
+        finish(binPos);
+
+        exprAST = std::make_unique<BinaryExpr>(std::move(exprAST), std::move(opAST), std::move(e2AST), binPos);
+    }
+
+    return exprAST;
 }
 
+// mult-expr ::= unary { ( '*' | '/' ) unary }
 std::unique_ptr<Expr> Parser::parseMultExpr() {
-    return nullptr;
+    Position startPos;
+    start(startPos);
+
+    std::unique_ptr<Expr> exprAST = parseUnary();
+
+    while (currentToken.kind == Token::MULT || currentToken.kind == Token::DIV) {
+        std::unique_ptr<Operator> opAST = acceptOperator();
+        std::unique_ptr<Expr> e2AST = parseUnary();
+
+        Position binPos;
+        copyStart(startPos, binPos);
+        finish(binPos);
+
+        exprAST = std::make_unique<BinaryExpr>(std::move(exprAST), std::move(opAST), std::move(e2AST), binPos);
+    }
+
+    return exprAST;
 }
 
 std::unique_ptr<Expr> Parser::parseUnary() {
@@ -237,10 +411,6 @@ std::unique_ptr<Expr> Parser::parsePrimIdent() {
 }
 
 std::unique_ptr<Expr> Parser::parsePrimLiteral() {
-    return nullptr;
-}
-
-std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
     return nullptr;
 }
 
