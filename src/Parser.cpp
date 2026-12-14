@@ -12,6 +12,8 @@
 #include "ASTs/FuncDecl.h"
 #include "ASTs/ParaList.h"
 #include "ASTs/EmptyParaList.h"
+#include "ASTs/UnaryExpr.h"
+
 
 #include <bits/types/FILE.h>
 #include <memory>
@@ -399,7 +401,41 @@ std::unique_ptr<Expr> Parser::parseMultExpr() {
 }
 
 std::unique_ptr<Expr> Parser::parseUnary() {
-    return nullptr;
+    Position unaryPos;
+    start(unaryPos);
+
+    switch (currentToken.kind) {
+        case Token::PLUS:
+            std::unique_ptr<Operator> oAST = acceptOperator();
+            std::unique_ptr<Expr> eAST = parseUnary();
+            finish(unaryPos);
+            return std::make_unique<UnaryExpr>(std::move(), std::move(eAST), unaryPos);
+        
+        case Token::MINUS:
+            std::unique_ptr<Operator> oAST = acceptOperator();
+            std::unique_ptr<Expr> eAST = parseUnary();
+            finish(unaryPos);
+            return std::make_unique<UnaryExpr>(std::move(), std::move(eAST), unaryPos);
+        
+        case Token::NOT:
+            std::unique_ptr<Operator> oAST = acceptOperator();
+            std::unique_ptr<Expr> eAST = parseUnary();
+            finish(unaryPos);
+            return std::make_unique<UnaryExpr>(std::move(), std::move(eAST), unaryPos);
+        
+        default:
+            if (currentToken.kind == Token::LPAREN ||
+                currentToken.kind == Token::ID ||
+                currentToken.kind == Token::INTLITERAL ||
+                currentToken.kind == Token::FLOATLITERAL ||
+                currentToken.kind == Token::STRINGLITERAL) 
+            {
+                return parsePrimary();
+            } else {
+                syntacticError("parse error", currentToken.spelling);
+            }
+            break;
+    }
 }
 
 std::unique_ptr<Expr> Parser::parsePrimary() {
