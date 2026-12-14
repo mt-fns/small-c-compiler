@@ -18,6 +18,7 @@
 #include "ASTs/Ident.h"
 #include "ASTs/IntLiteral.h"
 #include "ASTs/Operator.h"
+#include "ASTs/ParaDecl.h"
 #include "ASTs/Program.h"
 #include "ASTs/Stmt.h"
 #include "ASTs/StringLiteral.h"
@@ -32,12 +33,19 @@ class Parser {
 
         std::unique_ptr<Decl> parseFunDefinition();
         void parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST);
+        // '(' [ tyyid-pair-list ] ')' -> ParaList / EmptyParaList
+        std::unique_ptr<ASTList<Decl>> parseParaList();
         std::unique_ptr<Stmt> parseCompoundStmt();
+        // { decl-stmt } inside a compound-stmt -> LocalVarDecls
+        std::unique_ptr<ASTList<Decl>> parseDeclStmtList();
+        // { statement } inside a compound-stmt
+        std::unique_ptr<ASTList<Stmt>> parseStmtList();
 
         std::unique_ptr<ASTList<Decl>> parseDeclStmt(bool isGlobal);
         std::unique_ptr<ASTList<Decl>> parseInitList(const Type& tAST, bool isGlobal);
         std::unique_ptr<Decl> parseInitDecl(const Type& tAST, bool isGlobal);
-        void parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST);
+        // wraps tAST in an ArrayType if the declarator has [ ... ]; finishes declPos only when !isInitDecl
+        std::unique_ptr<ParaDecl> parseDeclarator(std::unique_ptr<Type> tAST, Position& declPos, bool isInitDecl);
         std::unique_ptr<Expr> parseInitialiser();
 
         std::unique_ptr<Type> parseTyyDecl();
@@ -49,8 +57,12 @@ class Parser {
         std::unique_ptr<FloatLiteral> parseFloatConst();
         std::unique_ptr<StringLiteral> parseStrConst();
 
+        // expr-list inside an initialiser '{' ... '}' -> ArrayExprList
         std::unique_ptr<ASTList<Expr>> parseExprList();
+        // '(' [ expr-list ] ')' of a call in prim-ident -> ArgList / EmptyArgList
         std::unique_ptr<ASTList<Arg>> parseArgList();
+        std::unique_ptr<ASTList<Arg>> parseProperArgList();
+        std::unique_ptr<Arg> parseArg();
         std::unique_ptr<Expr> parseExpression();
         std::unique_ptr<Expr> parseAssignExpr();
 
