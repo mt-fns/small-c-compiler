@@ -30,6 +30,17 @@
 #include "ASTs/ArrayInitExpr.h"
 #include "ASTs/GlobalVarDecl.h"
 #include "ASTs/LocalVarDecl.h"
+#include "ASTs/CompoundStmt.h"
+#include "ASTs/EmptyCompStmt.h"
+#include "ASTs/IfStmt.h"
+#include "ASTs/ForStmt.h"
+#include "ASTs/WhileStmt.h"
+#include "ASTs/BreakStmt.h"
+#include "ASTs/ContinueStmt.h"
+#include "ASTs/ReturnStmt.h"
+#include "ASTs/ExprStmt.h"
+#include "ASTs/StmtList.h"
+#include "ASTs/EmptyStmtList.h"
 
 class Parser {
     public:
@@ -40,8 +51,7 @@ class Parser {
 
         std::unique_ptr<Decl> parseFunDefinition();
         void parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST);
-        // '(' [ tyyid-pair-list ] ')' -> ParaList / EmptyParaList
-        std::unique_ptr<ASTList<Decl>> parseParaList();
+        std::unique_ptr<ASTList<Stmt>> parseStmtList();
         std::unique_ptr<Stmt> parseCompoundStmt();
         // { decl-stmt } inside a compound-stmt -> LocalVarDecls
         std::unique_ptr<ASTList<Decl>> parseDeclStmtList();
