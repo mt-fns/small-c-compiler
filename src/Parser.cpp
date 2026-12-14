@@ -493,7 +493,24 @@ std::unique_ptr<Expr> Parser::parsePrimIdent() {
 }
 
 std::unique_ptr<Expr> Parser::parsePrimLiteral() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    if (currentToken.kind == Token::INTLITERAL) {
+        std::unique_ptr<IntLiteral> ilAST = parseIntConst();
+        finish(pos);
+        return std::make_unique<IntExpr>(std::move(ilAST), pos);
+    } else if (currentToken.kind == Token::FLOATLITERAL) {
+        std::unique_ptr<FloatLiteral> flAST = parseFloatConst();
+        finish(pos);
+        return std::make_unique<FloatExpr>(std::move(flAST), pos);
+    } else if (currentToken.kind == Token::STRINGLITERAL) {
+        std::unique_ptr<StringLiteral> slAST = parseStrConst();
+        finish(pos);
+        return std::make_unique<StringExpr>(std::move(slAST), pos);
+    } else {
+        syntacticError("parse error", currentToken.spelling);
+    }
 }
 
 std::unique_ptr<Decl> Parser::parseTtyidPair() {
