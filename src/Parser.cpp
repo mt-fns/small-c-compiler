@@ -136,8 +136,12 @@ std::unique_ptr<Decl> Parser::parseFunDefinition() {
 }
 
 void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST) {
+    tAST = parseTyyDecl();
+    iAST = parseIdentifier();
+    fplAST = parseTtyidPairList();
 }
 
+// might remove soon
 std::unique_ptr<ASTList<Decl>> Parser::parseParaList() {
     Position formalsPos;
     start(formalsPos);
