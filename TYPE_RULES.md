@@ -52,7 +52,7 @@ These are always available and are checked like any other function:
 | `putString`, `putStringLn` | a string literal | nothing |
 | `putLn` | nothing | nothing |
 
-## The program
+## The program -> Michael
 
 The program must have a function called `main`, and `main` must return `int`.
 
@@ -66,7 +66,7 @@ checkProgram(program):
         report #1
 ```
 
-## Declarations
+## Declarations -> Coco
 
 A variable or parameter can't be `void` or a `void` array. An array variable needs a size, written as `[N]` or taken from its initialiser. Array parameters like `int a[]` don't need one.
 
@@ -83,7 +83,7 @@ checkParaDecl(param):
     if param.type is void:         report #3
     if param.type is void array:   report #4
 ```
-
+ 
 ### Initialisers
 
 A scalar takes a single expression that fits it. An array takes `{...}`, where each element fits the element type and there are no more elements than the size. An array with no size gets its size from the element count.
@@ -117,7 +117,7 @@ checkInitialiser(decl):
             set N = count in the AST       // replace the EmptyExpr size with an IntExpr
 ```
 
-## Expressions
+## Expressions -> Michael
 
 Every `check...` below returns the expression's type and also stores it in `ast->type`.
 
@@ -303,7 +303,7 @@ checkArgument(arg, param):
             convertIfNeeded(param.type, arg)
 ```
 
-## Statements
+## Statements -> Tet
 
 Statements don't have a type; the checker just checks what's inside them. Two pieces of context are needed:
 
