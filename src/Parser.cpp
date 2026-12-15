@@ -240,7 +240,7 @@ std::unique_ptr<ASTList<Decl>> Parser::parseInitList(const Type& tAST, bool isGl
     return std::make_unique<DeclList>(std::move(dAST), std::move(next), pos);
 }
 
-static std::unique_ptr<Type> copyType(const Type& t) {
+static std::unique_ptr<Type> cloneType(const Type& t) {
     if (dynamic_cast<const IntType*>(&t)) {
         return std::make_unique<IntType>(t.position);
     }
@@ -254,7 +254,7 @@ static std::unique_ptr<Type> copyType(const Type& t) {
 std::unique_ptr<Decl> Parser::parseInitDecl(const Type& tAST, bool isGlobal) {
     Position pos;
     start(pos);
-    std::unique_ptr<Type> tCopy = copyType(tAST);
+    std::unique_ptr<Type> tCopy = cloneType(tAST);
     std::unique_ptr<Ident> iAST;
     parseDeclarator(tCopy, iAST);
     std::unique_ptr<Expr> eAST;
