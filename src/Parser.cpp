@@ -156,7 +156,10 @@ std::unique_ptr<ASTList<Decl>> Parser::parseParaList() {
     return plAST;
 }
 
+
 // tyyid-pair { ',' tyyid-pair }
+
+// int a -> int b -> ... int x -> empty node
 std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
     Position listPos;
     start(listPos);

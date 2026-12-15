@@ -7,6 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)          # -std=c++20, not gnu++20
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # for clangd
 
 add_executable(compiler
+    src/Checker.cpp
     src/Colour.cpp
     src/compiler.cpp
     src/ErrorReporter.cpp
@@ -15,6 +16,8 @@ add_executable(compiler
     src/Recogniser.cpp
     src/Scanner.cpp
     src/Source.cpp
+    src/StdEnvironment.cpp
+    src/SymbolTable.cpp
     src/SyntaxError.cpp
     src/Token.cpp
     src/ASTs/Arg.cpp
