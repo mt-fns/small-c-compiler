@@ -6,10 +6,9 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)          # -std=c++20, not gnu++20
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # for clangd
 
-add_executable(compiler
+add_library(scc STATIC
     src/Checker.cpp
     src/Colour.cpp
-    src/compiler.cpp
     src/ErrorReporter.cpp
     src/Position.cpp
     src/Parser.cpp
@@ -80,5 +79,12 @@ add_executable(compiler
     src/ASTs/VoidType.cpp
     src/ASTs/WhileStmt.cpp
 )
-target_include_directories(compiler PRIVATE include src)
-target_compile_options(compiler PRIVATE -Wall -Wextra -Wpedantic)
+target_include_directories(scc PUBLIC include src)
+target_compile_options(scc PUBLIC -Wall -Wextra -Wpedantic)
+
+add_executable(compiler src/compiler.cpp)
+target_link_libraries(compiler PRIVATE scc)
+
+add_executable(parser_tests tests/parser/parser_tests.cpp)
+target_link_libraries(parser_tests PRIVATE scc)
+target_compile_definitions(parser_tests PRIVATE TESTS_DIR="${CMAKE_SOURCE_DIR}/tests")
