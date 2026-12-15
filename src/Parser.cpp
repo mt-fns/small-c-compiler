@@ -144,7 +144,13 @@ std::unique_ptr<Decl> Parser::parseFunDefinition() {
 void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST) {
     tAST = parseTyyDecl();
     iAST = parseIdentifier();
-    fplAST = parseTtyidPairList();
+    match(Token::LPAREN);
+    if (currentToken.kind == Token::VOID || 
+        currentToken.kind == Token::INT || 
+        currentToken.kind == Token::FLOAT) {
+        fplAST = parseTtyidPairList();
+    }
+    match(Token::RPAREN);
 }
 
 // might remove soon
