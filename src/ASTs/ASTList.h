@@ -24,6 +24,9 @@ class ASTList : public AST {
 
         void setHead(std::unique_ptr<T> newHead);
 
+        // gives up ownership of the head, e.g. to wrap it in a new node and setHead it back
+        std::unique_ptr<T> releaseHead();
+
         void setNext(std::unique_ptr<ASTList<T>> newNext);
 
         virtual bool isEmpty() const = 0;
@@ -82,6 +85,11 @@ void ASTList<T>::setHead(std::unique_ptr<T> newHead) {
     if (head) {
         head->parent = this;
     }
+}
+
+template <typename T>
+std::unique_ptr<T> ASTList<T>::releaseHead() {
+    return std::move(head);
 }
 
 template <typename T>

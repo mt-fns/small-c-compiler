@@ -1,0 +1,433 @@
+#include "Checker.h"
+
+#include <string>
+#include <utility>
+
+#include "StdEnvironment.h"
+
+#include "ASTs/Arg.h"
+#include "ASTs/ArgList.h"
+#include "ASTs/ArrayExpr.h"
+#include "ASTs/ArrayExprList.h"
+#include "ASTs/ArrayInitExpr.h"
+#include "ASTs/ArrayType.h"
+#include "ASTs/AssignExpr.h"
+#include "ASTs/BinaryExpr.h"
+#include "ASTs/BooleanExpr.h"
+#include "ASTs/BreakStmt.h"
+#include "ASTs/CallExpr.h"
+#include "ASTs/CompoundStmt.h"
+#include "ASTs/ContinueStmt.h"
+#include "ASTs/DeclList.h"
+#include "ASTs/EmptyArgList.h"
+#include "ASTs/EmptyCompStmt.h"
+#include "ASTs/EmptyExpr.h"
+#include "ASTs/ExprStmt.h"
+#include "ASTs/FloatExpr.h"
+#include "ASTs/ForStmt.h"
+#include "ASTs/FuncDecl.h"
+#include "ASTs/GlobalVarDecl.h"
+#include "ASTs/Ident.h"
+#include "ASTs/IfStmt.h"
+#include "ASTs/IntExpr.h"
+#include "ASTs/IntLiteral.h"
+#include "ASTs/LocalVarDecl.h"
+#include "ASTs/Operator.h"
+#include "ASTs/ParaDecl.h"
+#include "ASTs/ParaList.h"
+#include "ASTs/Program.h"
+#include "ASTs/ReturnStmt.h"
+#include "ASTs/SimpleVar.h"
+#include "ASTs/StmtList.h"
+#include "ASTs/StringExpr.h"
+#include "ASTs/UnaryExpr.h"
+#include "ASTs/VarExpr.h"
+#include "ASTs/WhileStmt.h"
+
+namespace {
+
+const char* const MISSING_MAIN = "*0: main function is missing";
+const char* const MAIN_RETURN_TYPE_NOT_INT = "*1: return type of main is not int";
+const char* const IDENTIFIER_REDECLARED = "*2: identifier redeclared";
+const char* const IDENTIFIER_DECLARED_VOID = "*3: identifier declared void";
+const char* const IDENTIFIER_DECLARED_VOID_ARRAY = "*4: identifier declared void[]";
+const char* const IDENTIFIER_UNDECLARED = "*5: identifier undeclared";
+const char* const INCOMPATIBLE_TYPE_FOR_ASSIGNMENT = "*6: incompatible type for =";
+const char* const INVALID_LVALUE_IN_ASSIGNMENT = "*7: invalid lvalue in assignment";
+const char* const INCOMPATIBLE_TYPE_FOR_RETURN = "*8: incompatible type for return";
+const char* const INCOMPATIBLE_TYPE_FOR_BINARY_OPERATOR = "*9: incompatible type for this binary operator";
+const char* const INCOMPATIBLE_TYPE_FOR_UNARY_OPERATOR = "*10: incompatible type for this unary operator";
+const char* const ARRAY_FUNCTION_AS_SCALAR = "*11: attempt to use an array/function as a scalar";
+const char* const SCALAR_FUNCTION_AS_ARRAY = "*12: attempt to use a scalar/function as an array";
+const char* const WRONG_TYPE_FOR_ARRAY_INITIALISER = "*13: wrong type for element in array initialiser";
+const char* const INVALID_INITIALISER_ARRAY_FOR_SCALAR = "*14: invalid initialiser: array initialiser for scalar";
+const char* const INVALID_INITIALISER_SCALAR_FOR_ARRAY = "*15: invalid initialiser: scalar initialiser for array";
+const char* const EXCESS_ELEMENTS_IN_ARRAY_INITIALISER = "*16: excess elements in array initialiser";
+const char* const ARRAY_SUBSCRIPT_NOT_INTEGER = "*17: array subscript is not an integer";
+const char* const ARRAY_SIZE_MISSING = "*18: array size missing";
+const char* const SCALAR_ARRAY_AS_FUNCTION = "*19: attempt to reference a scalar/array as a function";
+const char* const IF_CONDITIONAL_NOT_BOOLEAN = "*20: if conditional is not boolean";
+const char* const FOR_CONDITIONAL_NOT_BOOLEAN = "*21: for conditional is not boolean";
+const char* const WHILE_CONDITIONAL_NOT_BOOLEAN = "*22: while conditional is not boolean";
+const char* const BREAK_NOT_IN_LOOP = "*23: break must be in a while/for";
+const char* const CONTINUE_NOT_IN_LOOP = "*24: continue must be in a while/for";
+const char* const TOO_MANY_ACTUAL_PARAMETERS = "*25: too many actual parameters";
+const char* const TOO_FEW_ACTUAL_PARAMETERS = "*26: too few actual parameters";
+const char* const WRONG_TYPE_FOR_ACTUAL_PARAMETER = "*27: wrong type for actual parameter";
+const char* const STATEMENTS_NOT_REACHED = "*30: statement(s) not reached";
+
+Type* typeOf(const std::any& result) {
+    return std::any_cast<Type*>(result);
+}
+
+template <typename Node>
+std::any setType(Node* ast, Type* type) {
+    ast->type = type;
+    return type;
+}
+
+Decl* declOf(Var* var) {
+    return static_cast<Decl*>(static_cast<SimpleVar*>(var)->I->decl);
+}
+
+bool isNumber(const Type* t) {
+    return t->isIntType() || t->isFloatType();
+}
+
+// a name used on its own as an argument, as in f(a)
+bool isWholeArgument(const SimpleVar* var) {
+    return dynamic_cast<VarExpr*>(var->parent) && dynamic_cast<Arg*>(var->parent->parent);
+}
+
+bool isAssignmentTarget(const SimpleVar* var) {
+    auto* assign = dynamic_cast<VarExpr*>(var->parent) ? dynamic_cast<AssignExpr*>(var->parent->parent) : nullptr;
+    return assign && assign->E1.get() == var->parent;
+}
+
+}
+
+Checker::Checker(ErrorReporter& reporter) : reporter{reporter} {
+    for (const auto& f : StdEnvironment::functions()) {
+        idTable.insert(f->I->spelling, f.get());
+    }
+}
+
+void Checker::check(Program* ast) {
+    ast->visit(*this, {});
+}
+
+void Checker::declare(Ident* ident, Decl* decl) {
+    if (idTable.retrieveOneLevel(ident->spelling)) {
+        reporter.reportError(IDENTIFIER_REDECLARED, ident->spelling, ident->position);
+    }
+    idTable.insert(ident->spelling, decl);
+    ident->visit(*this, {});
+}
+
+bool Checker::checkDeclType(Decl* decl) {
+    if (decl->T->isVoidType()) {
+        reporter.reportError(IDENTIFIER_DECLARED_VOID, decl->I->spelling, decl->I->position);
+        return false;
+    }
+    if (decl->T->isArrayType() && decl->T->getElementType()->isVoidType()) {
+        reporter.reportError(IDENTIFIER_DECLARED_VOID_ARRAY, decl->I->spelling, decl->I->position);
+        return false;
+    }
+    return true;
+}
+
+void Checker::checkVarDecl(Decl* ast, std::unique_ptr<Expr>& init, std::any o) {
+    declare(ast->I.get(), ast);
+    if (!checkDeclType(ast)) {
+        return;
+    }
+
+    auto* arrayType = dynamic_cast<ArrayType*>(ast->T.get());
+    auto* arrayInit = dynamic_cast<ArrayInitExpr*>(init.get());
+
+    if (!arrayType) {
+        if (arrayInit) {
+            reporter.reportError(INVALID_INITIALISER_ARRAY_FOR_SCALAR, ast->I->spelling, ast->I->position);
+            init->visit(*this, o);
+        } else if (!init->isEmptyExpr()) {
+            init->visit(*this, o);
+            if (!coerce(ast->T.get(), init)) {
+                reporter.reportError(INCOMPATIBLE_TYPE_FOR_ASSIGNMENT, ast->I->spelling, ast->I->position);
+            }
+        }
+        return;
+    }
+
+    if (init->isEmptyExpr()) {
+        if (arrayType->E->isEmptyExpr()) {
+            reporter.reportError(ARRAY_SIZE_MISSING, ast->I->spelling, ast->I->position);
+        }
+        return;
+    }
+
+    if (!arrayInit) {
+        reporter.reportError(INVALID_INITIALISER_SCALAR_FOR_ARRAY, ast->I->spelling, ast->I->position);
+        init->visit(*this, o);
+        return;
+    }
+
+    Type* elemType = arrayType->T.get();
+    int count = 0;
+    for (ASTList<Expr>* list = arrayInit->IL.get(); !list->isEmpty(); list = list->getNext()) {
+        Type* t = typeOf(list->getHead()->visit(*this, o));
+        if (!elemType->assignable(t)) {
+            reporter.reportError(WRONG_TYPE_FOR_ARRAY_INITIALISER, ast->I->spelling, list->getHead()->position);
+        } else if (elemType->isFloatType() && t->isIntType()) {
+            list->setHead(i2f(list->releaseHead()));
+        }
+        count++;
+    }
+    arrayInit->type = arrayType;
+
+    if (arrayType->E->isEmptyExpr()) {
+        arrayType->E = std::make_unique<IntExpr>(std::make_unique<IntLiteral>(std::to_string(count), dummyPos), dummyPos);
+        arrayType->E->parent = arrayType;
+        arrayType->E->type = StdEnvironment::intType();
+    } else if (count > std::stoi(static_cast<IntExpr*>(arrayType->E.get())->IL->spelling)) {
+        reporter.reportError(EXCESS_ELEMENTS_IN_ARRAY_INITIALISER, ast->I->spelling, ast->I->position);
+    }
+}
+
+void Checker::checkCondition(Expr* cond, const char* message, std::any o) {
+    Type* t = typeOf(cond->visit(*this, o));
+    if (!t->isBooleanType() && !t->isErrorType()) {
+        reporter.reportError(message, "", cond->position);
+    }
+}
+
+bool Checker::coerce(Type* slot, std::unique_ptr<Expr>& expr) {
+    if (!slot->assignable(expr->type)) {
+        return false;
+    }
+    if (slot->isFloatType() && expr->type->isIntType()) {
+        expr = i2f(std::move(expr));
+    }
+    return true;
+}
+
+std::unique_ptr<Expr> Checker::i2f(std::unique_ptr<Expr> expr) {
+    AST* parent = expr->parent;
+    auto coercion = std::make_unique<UnaryExpr>(std::make_unique<Operator>("i2f", dummyPos), std::move(expr), dummyPos);
+    coercion->type = StdEnvironment::floatType();
+    coercion->parent = parent;
+    return coercion;
+}
+
+std::any Checker::visitProgram(Program* ast, std::any o) {
+    return nullptr;
+}
+
+// o carries the enclosing FuncDecl* through every statement
+
+std::any Checker::visitCompoundStmt(CompoundStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyCompStmt(EmptyCompStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitStmtList(StmtList* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitIfStmt(IfStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitWhileStmt(WhileStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitForStmt(ForStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitBreakStmt(BreakStmt* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitContinueStmt(ContinueStmt* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitReturnStmt(ReturnStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitExprStmt(ExprStmt* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyStmt(EmptyStmt*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyStmtList(EmptyStmtList*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyExpr(EmptyExpr* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitIntExpr(IntExpr* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitFloatExpr(FloatExpr* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitBooleanExpr(BooleanExpr* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitStringExpr(StringExpr* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitUnaryExpr(UnaryExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitBinaryExpr(BinaryExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitArrayInitExpr(ArrayInitExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitArrayExprList(ArrayExprList* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyArrayExprList(EmptyArrayExprList*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitArrayExpr(ArrayExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitVarExpr(VarExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitAssignExpr(AssignExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitCallExpr(CallExpr* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitFuncDecl(FuncDecl* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitDeclList(DeclList* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyDeclList(EmptyDeclList*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitGlobalVarDecl(GlobalVarDecl* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitLocalVarDecl(LocalVarDecl* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitParaList(ParaList* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitParaDecl(ParaDecl* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyParaList(EmptyParaList*, std::any) {
+    return nullptr;
+}
+
+// o carries the parameters still to be matched, or nullptr once they are unknown
+
+std::any Checker::visitArgList(ArgList* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitEmptyArgList(EmptyArgList* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitArg(Arg* ast, std::any o) {
+    return nullptr;
+}
+
+std::any Checker::visitErrorType(ErrorType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitBooleanType(BooleanType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitIntType(IntType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitFloatType(FloatType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitStringType(StringType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitVoidType(VoidType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitArrayType(ArrayType*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitIdent(Ident* ast, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitBooleanLiteral(BooleanLiteral*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitIntLiteral(IntLiteral*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitFloatLiteral(FloatLiteral*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitStringLiteral(StringLiteral*, std::any) {
+    return nullptr;
+}
+
+std::any Checker::visitOperator(Operator*, std::any) {
+    return nullptr;
+}
+
+// An array or function name is only valid as an array, an assignment target
+// or a whole argument; ArrayExpr and AssignExpr report their own errors.
+std::any Checker::visitSimpleVar(SimpleVar* ast, std::any o) {
+    return nullptr;
+}
