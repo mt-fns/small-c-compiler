@@ -12,6 +12,12 @@
 #include "ASTs/FuncDecl.h"
 #include "ASTs/ParaList.h"
 #include "ASTs/EmptyParaList.h"
+#include "ASTs/UnaryExpr.h"
+#include "ASTs/CallExpr.h"
+#include "ASTs/SimpleVar.h"
+#include "ASTs/ArrayExpr.h"
+#include "ASTs/VarExpr.h"
+
 
 #include <bits/types/FILE.h>
 #include <memory>
@@ -136,8 +142,18 @@ std::unique_ptr<Decl> Parser::parseFunDefinition() {
 }
 
 void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST) {
+    tAST = parseTyyDecl();
+    iAST = parseIdentifier();
+    match(Token::LPAREN);
+    if (currentToken.kind == Token::VOID || 
+        currentToken.kind == Token::INT || 
+        currentToken.kind == Token::FLOAT) {
+        fplAST = parseTtyidPairList();
+    }
+    match(Token::RPAREN);
 }
 
+// might remove soon
 std::unique_ptr<ASTList<Decl>> Parser::parseParaList() {
     Position formalsPos;
     start(formalsPos);
@@ -398,23 +414,112 @@ std::unique_ptr<Expr> Parser::parseMultExpr() {
 }
 
 std::unique_ptr<Expr> Parser::parseUnary() {
-    return nullptr;
+    Position unaryPos;
+    start(unaryPos);
+
+    if (currentToken.kind == Token::PLUS || 
+        currentToken.kind == Token::MINUS || 
+        currentToken.kind == Token::NOT
+    ) {
+        std::unique_ptr<Operator> oAST = acceptOperator();
+        std::unique_ptr<Expr> eAST = parseUnary();
+        finish(unaryPos);
+        return std::make_unique<UnaryExpr>(std::move(oAST), std::move(eAST), unaryPos);
+
+    } else if (
+        currentToken.kind == Token::LPAREN ||
+        currentToken.kind == Token::ID ||
+        currentToken.kind == Token::INTLITERAL ||
+        currentToken.kind == Token::FLOATLITERAL ||
+        currentToken.kind == Token::STRINGLITERAL
+    ) {
+        return parsePrimary();
+
+    } else {
+        syntacticError("parse error (unary)", currentToken.spelling);
+        // no return handled
+    }
 }
 
 std::unique_ptr<Expr> Parser::parsePrimary() {
-    return nullptr;
+    switch (currentToken.kind) {
+        case Token::LPAREN:
+            return parsePrimExpr();
+
+        case Token::ID:
+            return parsePrimIdent();
+
+        case Token::INTLITERAL:
+        case Token::FLOATLITERAL:
+        case Token::STRINGLITERAL:
+            return parsePrimLiteral();
+
+        default:
+            syntacticError("parse error (primary)", currentToken.spelling);
+            // no return handled
+    }
 }
 
-std::unique_ptr<Expr> Parser::parsePrimExpr() {
-    return nullptr;
+std::unique_ptr<Expr> Parser::parsePrimExpr() {    
+    match(Token::LPAREN);
+    std::unique_ptr<Expr> eAST = parseExpression();
+    match(Token::RPAREN);
+    return eAST;
 }
 
 std::unique_ptr<Expr> Parser::parsePrimIdent() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    std::unique_ptr<Ident> iAST = parseIdentifier();
+    Position identPos = iAST->positon;
+
+    if (currentToken.kind == Token::LPAREN) {
+        match(Token::LPAREN);
+        std::unique_ptr<ASTList<Arg>> argAST;
+        if (currentToken.kind != Token::RPAREN) {
+            argAST = parseExprList();
+        } else {
+            // sentinel to indicate end of list
+            argAST = std::make_unique<EmptyParaList>(dummyPos);
+        }
+        match(Token::RPAREN);
+        finish(pos);
+        return std::make_unique<CallExpr>(std::move(iAST), std::move(argAST), pos);
+
+    } else if (currentToken.kind == Token::LBRACKET) {
+        match(Token::LBRACKET);
+        std::unique_ptr<Expr> eAST = parseExpression();
+        match(Token::RBRACKET);
+        finish(pos);
+        std::unique_ptr<Var> vAST = std::make_unique<SimpleVar>(std::move(iAST), identPos);
+        return std::make_unique<ArrayExpr>(std::move(vAST), std::move(eAST), pos);
+    }
+
+    finish(pos);
+    std::unique_ptr<Var> vAST = std::make_unique<SimpleVar>(std::move(iAST), identPos);
+    return std::make_unique<VarExpr>(vAST, pos);
 }
 
 std::unique_ptr<Expr> Parser::parsePrimLiteral() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    if (currentToken.kind == Token::INTLITERAL) {
+        std::unique_ptr<IntLiteral> ilAST = parseIntConst();
+        finish(pos);
+        return std::make_unique<IntExpr>(std::move(ilAST), pos);
+    } else if (currentToken.kind == Token::FLOATLITERAL) {
+        std::unique_ptr<FloatLiteral> flAST = parseFloatConst();
+        finish(pos);
+        return std::make_unique<FloatExpr>(std::move(flAST), pos);
+    } else if (currentToken.kind == Token::STRINGLITERAL) {
+        std::unique_ptr<StringLiteral> slAST = parseStrConst();
+        finish(pos);
+        return std::make_unique<StringExpr>(std::move(slAST), pos);
+    } else {
+        syntacticError("parse error", currentToken.spelling);
+    }
 }
 
 std::unique_ptr<Decl> Parser::parseTtyidPair() {
