@@ -51,7 +51,8 @@ class Parser {
 
         std::unique_ptr<Decl> parseFunDefinition();
         void parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST, std::unique_ptr<ASTList<Decl>>& fplAST);
-        std::unique_ptr<ASTList<Stmt>> parseStmtList();
+        // '(' [ tyyid-pair-list ] ')' -> ParaList / EmptyParaList
+        std::unique_ptr<ASTList<Decl>> parseParaList();
         std::unique_ptr<Stmt> parseCompoundStmt();
         // { decl-stmt } inside a compound-stmt -> LocalVarDecls
         std::unique_ptr<ASTList<Decl>> parseDeclStmtList();
@@ -61,8 +62,8 @@ class Parser {
         std::unique_ptr<ASTList<Decl>> parseDeclStmt(bool isGlobal);
         std::unique_ptr<ASTList<Decl>> parseInitList(const Type& tAST, bool isGlobal);
         std::unique_ptr<Decl> parseInitDecl(const Type& tAST, bool isGlobal);
-        // wraps tAST in an ArrayType if the declarator has [ ... ]; finishes declPos only when !isInitDecl
-        std::unique_ptr<ParaDecl> parseDeclarator(std::unique_ptr<Type> tAST, Position& declPos, bool isInitDecl);
+        // sets iAST, and wraps tAST in an ArrayType if the declarator has [ ... ]
+        void parseDeclarator(std::unique_ptr<Type>& tAST, std::unique_ptr<Ident>& iAST);
         std::unique_ptr<Expr> parseInitialiser();
 
         std::unique_ptr<Type> parseTyyDecl();
