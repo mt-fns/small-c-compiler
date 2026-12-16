@@ -18,25 +18,29 @@ These are Small C's type rules, taken from the VC Language Definition. Each sect
 
 ## Helpers used by every rule
 
-A "slot" is anywhere a value is stored or passed: the left side of `=`, a variable's initialiser, a function parameter, or a function's return value. `fits` decides whether a value can go into a slot. It is the only conversion rule in the language: an `int` can become a `float`, and nothing else converts.
+A "slot" is anywhere a value is stored or passed: the left side of `=`, a variable's initialiser, a function parameter, or a function's return value. `coerce` decides whether a value can go into a slot, and converts it if it needs to. It is the only conversion rule in the language: an `int` can become a `float`, and nothing else converts.
 
 ```text
 isNumber(t):
     return t is int or t is float
 
-fits(slotType, valueType):
-    if slotType is error or valueType is error:
-        return true                        // stay quiet after an earlier error
-    if slotType == valueType and slotType is int, float or boolean:
-        return true
-    if slotType is float and valueType is int:
-        return true                        // allowed, but needs an i2f conversion
-    return false                           // e.g. float into int is never allowed
-
-convertIfNeeded(slotType, expr):
+coerce(slotType, expr):                    // expr must already be checked, so expr.type is set
+    if not slotType.assignable(expr.type):
+        return false                       // e.g. float into int is never allowed
     if slotType is float and expr.type is int:
         replace expr in the AST with  i2f(expr)   // a UnaryExpr with operator "i2f", type float
+    return true
 ```
+
+`assignable` is what each `Type` class says it accepts:
+
+- An `error` value is accepted by every scalar slot, and an `error` slot accepts anything, so the checker stays quiet after an earlier error.
+- `int`, `float`, `boolean`, `string` and `void` accept their own type. `string` only matters for `putString` and `putStringLn`. No slot is ever `void`, because #3 and `checkReturn` catch that first.
+- `float` also accepts `int`. This is the one case where `coerce` inserts an `i2f`.
+- An array slot accepts nothing, not even `error`. Rules that can see an array, like `checkArgument`, test for arrays before they call `coerce`.
+- Everything else is rejected, e.g. a `float` into an `int`.
+
+`coerce` is `Checker::coerce` in `src/Checker.cpp`. It takes the `std::unique_ptr<Expr>&` that holds the expression, so that it can swap in the `i2f` node.
 
 ## Built-in functions
 
@@ -94,22 +98,18 @@ checkInitialiser(decl):
         if the initialiser is {...}:
             report #14
             return
-        t = check(initialiser)
-        if not fits(decl.type, t):
+        check(initialiser)
+        if not coerce(decl.type, initialiser):
             report #6
-        else:
-            convertIfNeeded(decl.type, initialiser)
 
     else:                                  // decl.type is an array of T, size N (may be missing)
         if the initialiser is not {...}:
             report #15
             return
         for each element e in {...}:
-            t = check(e)
-            if not fits(T, t):
+            check(e)
+            if not coerce(T, e):
                 report #13                 // once per bad element
-            else:
-                convertIfNeeded(T, e)
         count = number of elements
         if N is given and count > N:
             report #16
@@ -117,11 +117,11 @@ checkInitialiser(decl):
             set N = count in the AST       // replace the EmptyExpr size with an IntExpr
 ```
 
-## Expressions -> Michael
+## Expressions -> Michael + Prashant
 
 Every `check...` below returns the expression's type and also stores it in `ast->type`.
 
-### Literals
+### Literals -> Prashant
 
 ```text
 checkIntLiteral:     return int        // 42
@@ -129,7 +129,7 @@ checkFloatLiteral:   return float      // 3.5
 checkStringLiteral:  return string     // "hi"
 ```
 
-### Variables
+### Variables -> Prashant
 
 A scalar variable has its declared type. An array name on its own is only allowed as a whole argument to a function, like `f(a)`. A function name can't be used as a variable.
 
@@ -149,7 +149,7 @@ checkVariable(x):
     return d.type
 ```
 
-### Array access `a[i]`
+### Array access `a[i]` -> Prashant
 
 `a` must be an array and `i` must be an `int`. The result has the array's element type.
 
@@ -168,7 +168,7 @@ checkIndex(a[i]):
     return d's element type                // a[i] on a float array is float
 ```
 
-### Unary operators `+x`, `-x`, `!x`
+### Unary operators `+x`, `-x`, `!x` -> Prashant
 
 `+` and `-` need a number and keep its type. `!` needs a `boolean`.
 
@@ -193,7 +193,7 @@ checkUnary(op, e):
         return boolean
 ```
 
-### Binary operators `e1 op e2`
+### Binary operators `e1 op e2` -> Michael
 
 - `+ - * /` need two numbers. The result is `float` if either side is `float`, otherwise `int`.
 - `< <= > >=` need two numbers and give a `boolean`.
@@ -240,7 +240,7 @@ checkBinary(e1 op e2):
         return boolean
 ```
 
-### Assignment `lhs = rhs`
+### Assignment `lhs = rhs` -> Michael
 
 The left side must be a scalar variable or an array element. The right side must fit it. The result has the left side's type, so `a = b = 0` works.
 
@@ -256,15 +256,14 @@ checkAssign(lhs = rhs):
         return error
 
     lt = check(lhs)
-    rt = check(rhs)
-    if not fits(lt, rt):
+    check(rhs)
+    if not coerce(lt, rhs):
         report #6
         return error
-    convertIfNeeded(lt, rhs)
     return lt
 ```
 
-### Function calls `f(args)`
+### Function calls `f(args)` -> Michael
 
 `f` must be a function, with exactly as many arguments as parameters. Each argument must fit its parameter. An array parameter only accepts an array name with exactly the same element type.
 
@@ -297,10 +296,8 @@ checkArgument(arg, param):
         if t is not an array, or t's element type differs from param's element type:
             report #27                     // int[] never fits float[]
     else:
-        if t is an array or not fits(param.type, t):
+        if t is an array or not coerce(param.type, arg):
             report #27
-        else:
-            convertIfNeeded(param.type, arg)
 ```
 
 ## Statements -> Tet
@@ -367,13 +364,11 @@ checkReturn(return e, currentFunction):
         if R is not void:
             report #8                      // return; in an int or float function
         return
-    t = check(e)
+    check(e)
     if R is void:
         report #8                          // return e; in a void function
-    else if not fits(R, t):
+    else if not coerce(R, e):
         report #8
-    else:
-        convertIfNeeded(R, e)
 ```
 
 ### Other statements
