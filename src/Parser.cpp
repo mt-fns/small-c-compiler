@@ -1,4 +1,11 @@
 #include "Parser.h"
+#include "ASTs/Arg.h"
+#include "ASTs/ArgList.h"
+#include "ASTs/EmptyArgList.h"
+#include "ASTs/ArrayExprList.h"
+#include "ASTs/AssignExpr.h"
+#include "ASTs/EmptyArrayExprList.h"
+#include "ASTs/EmptyExpr.h"
 #include "ASTs/Expr.h"
 #include "ASTs/IntLiteral.h"
 #include "ASTs/Stmt.h"
@@ -268,27 +275,84 @@ std::unique_ptr<Stmt> Parser::parseExprStmt() {
 }
 
 std::unique_ptr<ASTList<Expr>> Parser::parseExprList() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    std::unique_ptr<Expr> exprAST = parseExpression();
+    std::unique_ptr<ASTList<Expr>> restAST;
+
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        restAST = parseExprList();
+    } else {
+        restAST = std::make_unique<EmptyArrayExprList>(dummyPos);
+    }
+
+    finish(pos);
+    return std::make_unique<ArrayExprList>(std::move(exprAST), std::move(restAST), pos);
 }
 
+// '(' [ expr-list ] ')' of a call -> ArgList / EmptyArgList
 std::unique_ptr<ASTList<Arg>> Parser::parseArgList() {
-    return nullptr;
+    match(Token::LPAREN);
+
+    std::unique_ptr<ASTList<Arg>> alAST;
+    if (currentToken.kind == Token::RPAREN) {
+        alAST = std::make_unique<EmptyArgList>(dummyPos);
+    } else {
+        alAST = parseProperArgList();
+    }
+
+    match(Token::RPAREN);
+    return alAST;
 }
 
+// arg { ',' arg }
 std::unique_ptr<ASTList<Arg>> Parser::parseProperArgList() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    std::unique_ptr<Arg> aAST = parseArg();
+    std::unique_ptr<ASTList<Arg>> restAST;
+
+    if (currentToken.kind == Token::COMMA) {
+        match(Token::COMMA);
+        restAST = parseProperArgList();
+    } else {
+        restAST = std::make_unique<EmptyArgList>(dummyPos);
+    }
+
+    finish(pos);
+    return std::make_unique<ArgList>(std::move(aAST), std::move(restAST), pos);
 }
 
 std::unique_ptr<Arg> Parser::parseArg() {
-    return nullptr;
+    Position pos;
+    start(pos);
+
+    std::unique_ptr<Expr> eAST = parseExpression();
+
+    finish(pos);
+    return std::make_unique<Arg>(std::move(eAST), pos);
 }
 
 std::unique_ptr<Expr> Parser::parseExpression() {
-    return nullptr;
+    return parseAssignExpr();
 }
 
 std::unique_ptr<Expr> Parser::parseAssignExpr() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::unique_ptr<Expr> e1 = parseLogOrExpr();
+    if (currentToken.kind == Token::EQ) {
+        match(Token::EQ);
+        std::unique_ptr<Expr> e2 = parseAssignExpr();
+        finish(pos);
+        return std::make_unique<AssignExpr>(std::move(e1), std::move(e2), pos);
+    }       
+
+    finish(pos);
+    return e1;
 }
 
 std::unique_ptr<Expr> Parser::parseLogOrExpr() {
@@ -476,15 +540,7 @@ std::unique_ptr<Expr> Parser::parsePrimIdent() {
     Position identPos = iAST->positon;
 
     if (currentToken.kind == Token::LPAREN) {
-        match(Token::LPAREN);
-        std::unique_ptr<ASTList<Arg>> argAST;
-        if (currentToken.kind != Token::RPAREN) {
-            argAST = parseExprList();
-        } else {
-            // sentinel to indicate end of list
-            argAST = std::make_unique<EmptyParaList>(dummyPos);
-        }
-        match(Token::RPAREN);
+        std::unique_ptr<ASTList<Arg>> argAST = parseArgList();
         finish(pos);
         return std::make_unique<CallExpr>(std::move(iAST), std::move(argAST), pos);
 
