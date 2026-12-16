@@ -1,5 +1,6 @@
 #include "Parser.h"
 #include "ASTs/Expr.h"
+#include "ASTs/IntLiteral.h"
 #include "ASTs/Stmt.h"
 #include "Position.h"
 #include "ASTs/WhileStmt.h"
@@ -531,17 +532,45 @@ std::unique_ptr<Type> Parser::parseTyyDecl() {
 }
 
 std::unique_ptr<Ident> Parser::parseIdentifier() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::string spelling = currentToken.spelling;
+
+    match(Token::ID);
+    finish(pos);
+
+    return std::make_unique<Ident>(spelling, pos);
 }
 
 std::unique_ptr<IntLiteral> Parser::parseIntConst() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::string spelling = currentToken.spelling;
+
+    match(Token::INTLITERAL);
+    finish(pos);
+
+    return std::make_unique<IntLiteral>(spelling, pos);
 }
 
 std::unique_ptr<FloatLiteral> Parser::parseFloatConst() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::string spelling = currentToken.spelling;
+
+    match(Token::FLOATLITERAL);
+    finish(pos);
+
+    return std::make_unique<FloatLiteral>(spelling, pos);
 }
 
 std::unique_ptr<StringLiteral> Parser::parseStrConst() {
-    return nullptr;
+    Position pos;
+    start(pos);
+    std::string spelling = currentToken.spelling;
+
+    match(Token::STRINGLITERAL);
+    finish(pos);
+
+    return std::make_unique<StringLiteral>(spelling, pos);
 }
