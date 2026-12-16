@@ -25,6 +25,8 @@
 #include "ASTs/SimpleVar.h"
 #include "ASTs/ArrayExpr.h"
 #include "ASTs/VarExpr.h"
+#include "ASTs/FloatExpr.h"
+#include "ASTs/StringExpr.h"
 
 
 #include <bits/types/FILE.h>
@@ -163,6 +165,8 @@ void Parser::parseFunSignature(std::unique_ptr<Type>& tAST, std::unique_ptr<Iden
         currentToken.kind == Token::INT || 
         currentToken.kind == Token::FLOAT) {
         fplAST = parseTtyidPairList();
+    } else {
+        fplAST = std::make_unique<EmptyParaList>(dummyPos);
     }
     match(Token::RPAREN);
 }
@@ -724,7 +728,7 @@ std::unique_ptr<Expr> Parser::parsePrimIdent() {
     start(pos);
 
     std::unique_ptr<Ident> iAST = parseIdentifier();
-    Position identPos = iAST->positon;
+    Position identPos = iAST->position;
 
     if (currentToken.kind == Token::LPAREN) {
         std::unique_ptr<ASTList<Arg>> argAST = parseArgList();
@@ -742,7 +746,7 @@ std::unique_ptr<Expr> Parser::parsePrimIdent() {
 
     finish(pos);
     std::unique_ptr<Var> vAST = std::make_unique<SimpleVar>(std::move(iAST), identPos);
-    return std::make_unique<VarExpr>(vAST, pos);
+    return std::make_unique<VarExpr>(std::move(vAST), pos);
 }
 
 std::unique_ptr<Expr> Parser::parsePrimLiteral() {
@@ -764,23 +768,6 @@ std::unique_ptr<Expr> Parser::parsePrimLiteral() {
     } else {
         syntacticError("parse error", currentToken.spelling);
     }
-}
-
-std::unique_ptr<ASTList<Decl>> Parser::parseTtyidPairList() {
-    Position pos;
-    start(pos);
-    std::unique_ptr<Decl> head = parseTtyidPair();
-
-    std::unique_ptr<ASTList<Decl>> next;
-    if (currentToken.kind == Token::COMMA) {
-        match(Token::COMMA);
-        next = parseTtyidPairList();
-    } else {
-        Position emptyPos;
-        next = std::make_unique<EmptyParaList>(emptyPos);
-    }
-    finish(pos);
-    return std::make_unique<ParaList>(std::move(head), std::move(next), pos);
 }
 
 std::unique_ptr<Decl> Parser::parseTtyidPair() {
