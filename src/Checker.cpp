@@ -219,6 +219,10 @@ std::unique_ptr<Expr> Checker::i2f(std::unique_ptr<Expr> expr) {
     return coercion;
 }
 
+// program
+// -> declaration 1 -> varDecl
+// -> declaration 2 -> funcDecl
+
 std::any Checker::visitProgram(Program* ast, std::any o) {
     bool foundMain = false;
 
@@ -243,7 +247,6 @@ std::any Checker::visitProgram(Program* ast, std::any o) {
 }
 
 // o carries the enclosing FuncDecl* through every statement
-
 std::any Checker::visitCompoundStmt(CompoundStmt* ast, std::any o) {
     return nullptr;
 }
@@ -341,7 +344,32 @@ std::any Checker::visitVarExpr(VarExpr* ast, std::any o) {
 }
 
 std::any Checker::visitAssignExpr(AssignExpr* ast, std::any o) {
-    return nullptr;
+    auto* varExpr = dynamic_cast<VarExpr*>(ast->E1.get());
+    auto* arrayExpr = dynamic_cast<ArrayExpr*>(ast->E1.get());
+
+    if (!varExpr && !arrayExpr) {
+        reporter.reportError(INVALID_LVALUE_IN_ASSIGNMENT, "", ast->E1->position);
+        ast->E2->visit(*this, o);
+        return setType(ast, StdEnvironment::errorType());
+    }
+
+    if (varExpr) {
+        Decl* d = declOf(varExpr->V.get());
+        if (d && (d->isFuncDecl() || d->T->isArrayType())) {
+            reporter.reportError(INVALID_LVALUE_IN_ASSIGNMENT, d->I->spelling, ast->E1->position);
+            ast->E2->visit(*this, o);
+            return setType(ast, StdEnvironment::errorType());
+        }
+    }
+
+    Type* lt = typeOf(ast->E1->visit(*this, o));
+
+    ast->E2->visit(*this, o);
+    if (!coerce(lt, ast->E2)) {
+        reporter.reportError(INCOMPATIBLE_TYPE_FOR_ASSIGNMENT, "", ast->position);   // #6
+        return setType(ast, StdEnvironment::errorType());
+    }
+    return setType(ast, lt);
 }
 
 std::any Checker::visitCallExpr(CallExpr* ast, std::any o) {
@@ -381,7 +409,6 @@ std::any Checker::visitEmptyParaList(EmptyParaList*, std::any) {
 }
 
 // o carries the parameters still to be matched, or nullptr once they are unknown
-
 std::any Checker::visitArgList(ArgList* ast, std::any o) {
     return nullptr;
 }
@@ -446,8 +473,6 @@ std::any Checker::visitOperator(Operator*, std::any) {
     return nullptr;
 }
 
-// An array or function name is only valid as an array, an assignment target
-// or a whole argument; ArrayExpr and AssignExpr report their own errors.
 std::any Checker::visitSimpleVar(SimpleVar* ast, std::any o) {
     return nullptr;
 }
