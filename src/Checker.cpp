@@ -3,6 +3,7 @@
 #include <string>
 #include <utility>
 
+#include "ASTs/Type.h"
 #include "StdEnvironment.h"
 
 #include "ASTs/Arg.h"
@@ -219,6 +220,25 @@ std::unique_ptr<Expr> Checker::i2f(std::unique_ptr<Expr> expr) {
 }
 
 std::any Checker::visitProgram(Program* ast, std::any o) {
+    bool foundMain = false;
+
+    for (ASTList<Decl>* cur = ast->FL.get(); !cur->isEmpty(); cur = cur->getNext()) {
+        Decl* d = cur->getHead();
+        d->visit(*this, o);
+
+        if (d->isFuncDecl() && d->I->spelling == "main") {
+            if (!d->T->isIntType()) {
+                reporter.reportError(MAIN_RETURN_TYPE_NOT_INT, "", d->position);
+            } else {
+                foundMain = true;
+            }
+        }
+    }
+
+    if (!foundMain) {
+        reporter.reportError(MISSING_MAIN, "", ast->position);
+    }
+    
     return nullptr;
 }
 
