@@ -372,10 +372,13 @@ std::any Checker::visitBinaryExpr(BinaryExpr* ast, std::any o) {
 }
 
 std::any Checker::visitArrayInitExpr(ArrayInitExpr* ast, std::any o) {
-    return nullptr;
+    ast->IL->visit(*this, o);
+    return setType(ast, StdEnvironment::errorType());
 }
 
 std::any Checker::visitArrayExprList(ArrayExprList* ast, std::any o) {
+    ast->getHead()->visit(*this, o);
+    ast->getNext()->visit(*this, o);
     return nullptr;
 }
 
@@ -486,26 +489,35 @@ std::any Checker::visitFuncDecl(FuncDecl* ast, std::any) {
 }
 
 std::any Checker::visitDeclList(DeclList* ast, std::any o) {
+    ast->getHead()->visit(*this, o);
+    ast->getNext()->visit(*this, o);
     return nullptr;
 }
+
 
 std::any Checker::visitEmptyDeclList(EmptyDeclList*, std::any) {
     return nullptr;
 }
 
 std::any Checker::visitGlobalVarDecl(GlobalVarDecl* ast, std::any o) {
+    checkVarDecl(ast, ast->E, o);
     return nullptr;
 }
 
 std::any Checker::visitLocalVarDecl(LocalVarDecl* ast, std::any o) {
+    checkVarDecl(ast, ast->E, o);
     return nullptr;
 }
 
 std::any Checker::visitParaList(ParaList* ast, std::any o) {
+    ast->getHead()->visit(*this, o);
+    ast->getNext()->visit(*this, o);
     return nullptr;
 }
 
 std::any Checker::visitParaDecl(ParaDecl* ast, std::any) {
+    declare(ast->I.get(), ast);
+    checkDeclType(ast);
     return nullptr;
 }
 

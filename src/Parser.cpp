@@ -29,7 +29,6 @@
 #include "ASTs/StringExpr.h"
 
 
-#include <bits/types/FILE.h>
 #include <memory>
 #include <utility>
 #include "ASTs/VoidType.h"
