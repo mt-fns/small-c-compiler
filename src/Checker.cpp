@@ -1,5 +1,6 @@
 #include "Checker.h"
 
+#include <cstddef>
 #include <string>
 #include <utility>
 
@@ -320,7 +321,54 @@ std::any Checker::visitUnaryExpr(UnaryExpr* ast, std::any o) {
 }
 
 std::any Checker::visitBinaryExpr(BinaryExpr* ast, std::any o) {
-    return nullptr;
+    Type* t1 = typeOf(ast->E1->visit(*this, o));
+    Type* t2 = typeOf(ast->E2->visit(*this, o));
+    if (t1->isErrorType() || t2->isErrorType()) {
+        return setType(ast, StdEnvironment::errorType());
+    }   
+
+    const std::string& op = ast->O->spelling;
+
+    if (op == "&&" || op == "||") {
+        if (t1->isBooleanType() && t2->isBooleanType()) {
+            ast->O->spelling = "i" + op;                             
+            return setType(ast, StdEnvironment::booleanType());
+        }
+        reporter.reportError(INCOMPATIBLE_TYPE_FOR_BINARY_OPERATOR, op, ast->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+
+    if ((op == "==" || op == "!=") && t1->isBooleanType() && t2->isBooleanType()) {
+        ast->O->spelling = "i" + op;
+        return setType(ast, StdEnvironment::booleanType());
+    }
+
+    if (!isNumber(t1) || !isNumber(t2)) {
+        reporter.reportError(INCOMPATIBLE_TYPE_FOR_BINARY_OPERATOR, op, ast->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+
+    bool isArithmetic = op == "+" || op == "-" || op == "*" || op == "/";
+
+    Type* resultIfArithmetic;
+    if (t1->isFloatType() || t2->isFloatType()) {
+        if (t1->isIntType()) {
+            ast->E1 = i2f(std::move(ast->E1));
+        }
+        if (t2->isIntType()) {
+            ast->E2 = i2f(std::move(ast->E2));
+        }
+        ast->O->spelling = "f" + op;
+        resultIfArithmetic = StdEnvironment::floatType();
+    } else {
+        ast->O->spelling = "i" + op;
+        resultIfArithmetic = StdEnvironment::intType();
+    }
+
+    if (isArithmetic) {
+        return setType(ast, resultIfArithmetic);
+    }
+    return setType(ast, StdEnvironment::booleanType());   // < <= > >= == !=
 }
 
 std::any Checker::visitArrayInitExpr(ArrayInitExpr* ast, std::any o) {
@@ -373,7 +421,64 @@ std::any Checker::visitAssignExpr(AssignExpr* ast, std::any o) {
 }
 
 std::any Checker::visitCallExpr(CallExpr* ast, std::any o) {
-    return nullptr;
+    ast->I->visit(*this, o);
+    Decl* d = static_cast<Decl*>(ast->I->decl);
+
+    if (!d) {
+        for (Arg* arg : ast->AL->toList()) {   // check every argument
+            arg->visit(*this, o);
+        }
+        return setType(ast, StdEnvironment::errorType());
+    }
+
+    if (!d->isFuncDecl()) {
+        reporter.reportError(SCALAR_ARRAY_AS_FUNCTION, ast->I->spelling, ast->I->position);   // #19
+        for (Arg* arg : ast->AL->toList()) {   // check every argument
+            arg->visit(*this, o);
+        }
+        return setType(ast, StdEnvironment::errorType());
+    }
+
+    auto* fn = static_cast<FuncDecl*>(d);
+    std::vector<Arg*> args = ast->AL->toList();
+    std::vector<Decl*> params = fn->PL->toList();
+
+    if (args.size() > params.size()) {
+        reporter.reportError(TOO_MANY_ACTUAL_PARAMETERS, ast->I->spelling, ast->position);
+    }
+    if (args.size() < params.size()) {
+        reporter.reportError(TOO_FEW_ACTUAL_PARAMETERS, ast->I->spelling, ast->position);
+    }
+
+    std::size_t i;
+    for (i = 0; i < args.size() && i < params.size(); i++) {
+        checkArgument(args[i], params[i], o);
+    }
+    // check any leftover arguments on their own
+    for (; i < args.size(); i++) {
+        args[i]->visit(*this, o);
+    }
+
+    return setType(ast, fn->T.get());
+}
+
+void Checker::checkArgument(Arg* arg, Decl* param, std::any o) {
+    Type* t = typeOf(arg->visit(*this, o)); 
+    if (t->isErrorType()) {
+        return;
+    }
+
+    Type* paramType = param->T.get();
+    if (paramType->isArrayType()) {
+        // int[] never fits float[]
+        if (!t->isArrayType() || !t->getElementType()->equals(paramType->getElementType())) {
+            reporter.reportError(WRONG_TYPE_FOR_ACTUAL_PARAMETER, "", arg->position);
+        }
+    } else {
+        if (t->isArrayType() || !coerce(paramType, arg->E)) {
+            reporter.reportError(WRONG_TYPE_FOR_ACTUAL_PARAMETER, "", arg->position);
+        }
+    }
 }
 
 std::any Checker::visitFuncDecl(FuncDecl* ast, std::any) {
@@ -417,8 +522,10 @@ std::any Checker::visitEmptyArgList(EmptyArgList* ast, std::any o) {
     return nullptr;
 }
 
+// an argument has the type of its expression
 std::any Checker::visitArg(Arg* ast, std::any o) {
-    return nullptr;
+    Type* t = typeOf(ast->E->visit(*this, o));
+    return setType(ast, t);
 }
 
 std::any Checker::visitErrorType(ErrorType*, std::any) {

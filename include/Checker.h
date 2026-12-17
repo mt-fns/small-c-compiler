@@ -94,6 +94,9 @@ class Checker : public Visitor {
 
         void checkCondition(Expr* cond, const char* message, std::any o);
 
+        // reports #27 if arg does not fit param; inserts i2f when needed
+        void checkArgument(Arg* arg, Decl* param, std::any o);
+
         // returns false if expr cannot be assigned to slot; inserts i2f when needed
         bool coerce(Type* slot, std::unique_ptr<Expr>& expr);
 
