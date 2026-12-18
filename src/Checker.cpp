@@ -296,11 +296,11 @@ std::any Checker::visitContinueStmt(ContinueStmt* ast, std::any) {
 }
 
 std::any Checker::visitReturnStmt(ReturnStmt* ast, std::any o) {
-    ast->E->visit(*this, o);
     return nullptr;
 }
 
 std::any Checker::visitExprStmt(ExprStmt* ast, std::any o) {
+    ast->E->visit(*this, o);
     return nullptr;
 }
 
