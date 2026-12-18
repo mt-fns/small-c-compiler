@@ -275,7 +275,11 @@ std::any Checker::visitStmtList(StmtList* ast, std::any o) {
     return nullptr;
 }
 
+// supports only one if and one else (else can be an empty statement)
 std::any Checker::visitIfStmt(IfStmt* ast, std::any o) {
+    checkCondition(ast->E.get(), IF_CONDITIONAL_NOT_BOOLEAN, o);
+    ast->S1->visit(*this, o);
+    ast->S2->visit(*this, o);
     return nullptr;
 }
 
