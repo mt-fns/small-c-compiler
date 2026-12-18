@@ -141,6 +141,10 @@ bool Checker::checkDeclType(Decl* decl) {
 void Checker::checkVarDecl(Decl* ast, std::unique_ptr<Expr>& init, std::any o) {
     declare(ast->I.get(), ast);
     if (!checkDeclType(ast)) {
+        // still identify names in the initialiser
+        if (!init->isEmptyExpr()) {
+            init->visit(*this, o);
+        }
         return;
     }
 
@@ -225,82 +229,76 @@ std::unique_ptr<Expr> Checker::i2f(std::unique_ptr<Expr> expr) {
 // -> declaration 2 -> funcDecl
 
 std::any Checker::visitProgram(Program* ast, std::any o) {
-    bool foundMain = false;
+    Decl* mainDecl = nullptr;
 
     for (ASTList<Decl>* cur = ast->FL.get(); !cur->isEmpty(); cur = cur->getNext()) {
         Decl* d = cur->getHead();
         d->visit(*this, o);
 
-        if (d->isFuncDecl() && d->I->spelling == "main") {
-            if (!d->T->isIntType()) {
-                reporter.reportError(MAIN_RETURN_TYPE_NOT_INT, "", d->position);
-            } else {
-                foundMain = true;
-            }
+        if (!mainDecl && d->isFuncDecl() && d->I->spelling == "main") {
+            mainDecl = d;
         }
     }
 
-    if (!foundMain) {
+    if (!mainDecl) {
         reporter.reportError(MISSING_MAIN, "", ast->position);
+    } else if (!mainDecl->T->isIntType()) {
+        reporter.reportError(MAIN_RETURN_TYPE_NOT_INT, "", mainDecl->position);
     }
-    
+
     return nullptr;
 }
 
 // o carries the enclosing FuncDecl* through every statement
 std::any Checker::visitCompoundStmt(CompoundStmt* ast, std::any o) {
-    // check declarations
+    idTable.openScope();
     ast->DL->visit(*this, o);
-    // check statements
     ast->SL->visit(*this, o);
+    idTable.closeScope();
     return nullptr;
 }
 
 // for cases where nothing needs to be built because there's nothing in the first place
-std::any Checker::visitEmptyCompStmt(EmptyCompStmt* ast, std::any o) {
+std::any Checker::visitEmptyCompStmt(EmptyCompStmt*, std::any) {
     return nullptr;
 }
 
 std::any Checker::visitStmtList(StmtList* ast, std::any o) {
-    for (ASTList<Stmt>* list = ast; !list->isEmpty(); list->getNext()) {
-        Stmt* stmt = list->getHead();
-        stmt->visit(*this, o);
+    Stmt* stmt = ast->getHead();
+    stmt->visit(*this, o);
 
-        // case #30: there is still something after a return statement which is not reached
-        if (dynamic_cast<ReturnStmt*>(stmt) && !list->getNext()->isEmpty()) {
-            Stmt* next = list->getNext()->getHead();
-            reporter.reportError(STATEMENTS_NOT_REACHED, "", next->position);
-        }
+    // case #30: there is still something after a return statement which is not reached
+    if (dynamic_cast<ReturnStmt*>(stmt) && !ast->getNext()->isEmpty()) {
+        reporter.reportError(STATEMENTS_NOT_REACHED, "", ast->getNext()->getHead()->position);
     }
+
+    ast->getNext()->visit(*this, o);
     return nullptr;
 }
 
 // supports only one if and one else (else can be an empty statement)
 std::any Checker::visitIfStmt(IfStmt* ast, std::any o) {
-    checkCondition(ast->E.get(), IF_CONDITIONAL_NOT_BOOLEAN, o);
+    checkCondition(ast->E.get(), IF_CONDITIONAL_NOT_BOOLEAN, o);   // #20
     ast->S1->visit(*this, o);
     ast->S2->visit(*this, o);
     return nullptr;
 }
 
 std::any Checker::visitWhileStmt(WhileStmt* ast, std::any o) {
-    checkCondition(ast->E.get(), WHILE_CONDITIONAL_NOT_BOOLEAN, o);
+    checkCondition(ast->E.get(), WHILE_CONDITIONAL_NOT_BOOLEAN, o);   // #22
     loopDepth++;
-    ast->E->visit(*this, o);
+    ast->S->visit(*this, o);
     loopDepth--;
     return nullptr;
 }
 
 // for(;;) is allowed
 std::any Checker::visitForStmt(ForStmt* ast, std::any o) {
-    // E1 can be an empty expr and it will be fine
     ast->E1->visit(*this, o);
-    // E2 uses the return val -> should be a bool
     if (!ast->E2->isEmptyExpr()) {
-        checkCondition(ast->E2.get(), FOR_CONDITIONAL_NOT_BOOLEAN, o);
+        checkCondition(ast->E2.get(), FOR_CONDITIONAL_NOT_BOOLEAN, o);   // #21
     }
     ast->E3->visit(*this, o);
-
     loopDepth++;
     ast->S->visit(*this, o);
     loopDepth--;
@@ -322,8 +320,7 @@ std::any Checker::visitContinueStmt(ContinueStmt* ast, std::any) {
 }
 
 std::any Checker::visitReturnStmt(ReturnStmt* ast, std::any o) {
-    FuncDecl* function = std::any_cast<FuncDecl*>(o);
-    Type* returnType = function->T.get();
+    Type* returnType = std::any_cast<FuncDecl*>(o)->T.get();
 
     if (ast->E->isEmptyExpr()) {
         if (!returnType->isVoidType()) {
@@ -332,7 +329,10 @@ std::any Checker::visitReturnStmt(ReturnStmt* ast, std::any o) {
         return nullptr;
     }
 
-    ast->E->visit(*this, o);
+    Type* t = typeOf(ast->E->visit(*this, o));
+    if (t->isErrorType()) {
+        return nullptr;
+    }
     if (returnType->isVoidType() || !coerce(returnType, ast->E)) {
         reporter.reportError(INCOMPATIBLE_TYPE_FOR_RETURN, "", ast->position);
     }
@@ -354,28 +354,50 @@ std::any Checker::visitEmptyStmtList(EmptyStmtList*, std::any) {
     return nullptr;
 }
 
+// error type keeps uses of it quiet
 std::any Checker::visitEmptyExpr(EmptyExpr* ast, std::any) {
-    return nullptr;
+    return setType(ast, StdEnvironment::errorType());
 }
 
 std::any Checker::visitIntExpr(IntExpr* ast, std::any) {
-    return nullptr;
+    return setType(ast, StdEnvironment::intType());
 }
 
 std::any Checker::visitFloatExpr(FloatExpr* ast, std::any) {
-    return nullptr;
+    return setType(ast, StdEnvironment::floatType());
 }
 
 std::any Checker::visitBooleanExpr(BooleanExpr* ast, std::any) {
-    return nullptr;
+    return setType(ast, StdEnvironment::booleanType());
 }
 
 std::any Checker::visitStringExpr(StringExpr* ast, std::any) {
-    return nullptr;
+    return setType(ast, StdEnvironment::stringType());
 }
 
 std::any Checker::visitUnaryExpr(UnaryExpr* ast, std::any o) {
-    return nullptr;
+    Type* t = typeOf(ast->E->visit(*this, o));
+    if (t->isErrorType()) {
+        return setType(ast, StdEnvironment::errorType());
+    }
+
+    const std::string op = ast->O->spelling;
+
+    if (op == "+" || op == "-") {
+        if (!isNumber(t)) {
+            reporter.reportError(INCOMPATIBLE_TYPE_FOR_UNARY_OPERATOR, op, ast->position);
+            return setType(ast, StdEnvironment::errorType());
+        }
+        ast->O->spelling = (t->isFloatType() ? "f" : "i") + op;
+        return setType(ast, t);
+    }
+
+    if (!t->isBooleanType()) {
+        reporter.reportError(INCOMPATIBLE_TYPE_FOR_UNARY_OPERATOR, op, ast->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+    ast->O->spelling = "i!";
+    return setType(ast, StdEnvironment::booleanType());
 }
 
 std::any Checker::visitBinaryExpr(BinaryExpr* ast, std::any o) {
@@ -445,11 +467,30 @@ std::any Checker::visitEmptyArrayExprList(EmptyArrayExprList*, std::any) {
 }
 
 std::any Checker::visitArrayExpr(ArrayExpr* ast, std::any o) {
-    return nullptr;
+    Type* indexType = typeOf(ast->E->visit(*this, o));
+
+    // visit the Ident, not the SimpleVar, to avoid #11
+    auto* var = static_cast<SimpleVar*>(ast->V.get());
+    var->I->visit(*this, o);
+    Decl* d = declOf(var);
+    if (!d) {
+        return setType(ast, StdEnvironment::errorType());
+    }
+    if (d->isFuncDecl() || !d->T->isArrayType()) {
+        reporter.reportError(SCALAR_FUNCTION_AS_ARRAY, var->I->spelling, var->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+    var->type = d->T.get();
+
+    if (!indexType->isErrorType() && !indexType->isIntType()) {
+        reporter.reportError(ARRAY_SUBSCRIPT_NOT_INTEGER, var->I->spelling, ast->E->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+    return setType(ast, d->T->getElementType());
 }
 
 std::any Checker::visitVarExpr(VarExpr* ast, std::any o) {
-    return nullptr;
+    return setType(ast, typeOf(ast->V->visit(*this, o)));
 }
 
 std::any Checker::visitAssignExpr(AssignExpr* ast, std::any o) {
@@ -463,6 +504,9 @@ std::any Checker::visitAssignExpr(AssignExpr* ast, std::any o) {
     }
 
     if (varExpr) {
+        // link early to spot arrays and functions; visiting E1 reports #5
+        Ident* id = static_cast<SimpleVar*>(varExpr->V.get())->I.get();
+        id->decl = idTable.retrieve(id->spelling);
         Decl* d = declOf(varExpr->V.get());
         if (d && (d->isFuncDecl() || d->T->isArrayType())) {
             reporter.reportError(INVALID_LVALUE_IN_ASSIGNMENT, d->I->spelling, ast->E1->position);
@@ -543,6 +587,19 @@ void Checker::checkArgument(Arg* arg, Decl* param, std::any o) {
 }
 
 std::any Checker::visitFuncDecl(FuncDecl* ast, std::any) {
+    declare(ast->I.get(), ast);   // before the body, for recursion
+
+    // params share the body's outer scope, as in C
+    std::any fn = ast;   // for return statements
+    idTable.openScope();
+    ast->PL->visit(*this, fn);
+    if (auto* body = dynamic_cast<CompoundStmt*>(ast->S.get())) {
+        body->DL->visit(*this, fn);
+        body->SL->visit(*this, fn);
+    } else {
+        ast->S->visit(*this, fn);
+    }
+    idTable.closeScope();
     return nullptr;
 }
 
@@ -583,12 +640,13 @@ std::any Checker::visitEmptyParaList(EmptyParaList*, std::any) {
     return nullptr;
 }
 
-// o carries the parameters still to be matched, or nullptr once they are unknown
 std::any Checker::visitArgList(ArgList* ast, std::any o) {
+    ast->getHead()->visit(*this, o);
+    ast->getNext()->visit(*this, o);
     return nullptr;
 }
 
-std::any Checker::visitEmptyArgList(EmptyArgList* ast, std::any o) {
+std::any Checker::visitEmptyArgList(EmptyArgList*, std::any) {
     return nullptr;
 }
 
@@ -626,7 +684,12 @@ std::any Checker::visitArrayType(ArrayType*, std::any) {
     return nullptr;
 }
 
+// identification
 std::any Checker::visitIdent(Ident* ast, std::any) {
+    ast->decl = idTable.retrieve(ast->spelling);
+    if (!ast->decl) {
+        reporter.reportError(IDENTIFIER_UNDECLARED, ast->spelling, ast->position);
+    }
     return nullptr;
 }
 
@@ -650,6 +713,16 @@ std::any Checker::visitOperator(Operator*, std::any) {
     return nullptr;
 }
 
+// checkVariable
 std::any Checker::visitSimpleVar(SimpleVar* ast, std::any o) {
-    return nullptr;
+    ast->I->visit(*this, o);
+    Decl* d = declOf(ast);
+    if (!d) {
+        return setType(ast, StdEnvironment::errorType());
+    }
+    if (d->isFuncDecl() || (d->T->isArrayType() && !isWholeArgument(ast))) {
+        reporter.reportError(ARRAY_FUNCTION_AS_SCALAR, ast->I->spelling, ast->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+    return setType(ast, d->T.get());
 }

@@ -791,6 +791,12 @@ std::vector<TestCase> returnCases() {
         {"return: inside a nested block (#8)", [] {
             expectErrors("int k() { if (1 < 2) { return 1.5; } return 1; } " + inMain(""), {8});
         }},
+        {"return: a statement after a return is not reached (#30)", [] {
+            expectErrors("int k() { return 1; putLn(); } " + inMain(""), {30});
+        }},
+        {"return: a return at the end of a block is fine", [] {
+            expectOk("int k(int n) { if (n < 0) { putLn(); return 0; } return n; } " + inMain(""));
+        }},
         {"return: undeclared value gives only #5", [] {
             expectErrors("int k() { return z; } " + inMain(""), {5});
         }},
