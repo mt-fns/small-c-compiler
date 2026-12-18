@@ -291,7 +291,19 @@ std::any Checker::visitWhileStmt(WhileStmt* ast, std::any o) {
     return nullptr;
 }
 
+// for(;;) is allowed
 std::any Checker::visitForStmt(ForStmt* ast, std::any o) {
+    // E1 can be an empty expr and it will be fine
+    ast->E1->visit(*this, o);
+    // E2 uses the return val -> should be a bool
+    if (!ast->E2->isEmptyExpr()) {
+        checkCondition(ast->E2.get(), FOR_CONDITIONAL_NOT_BOOLEAN, o);
+    }
+    ast->E3->visit(*this, o);
+    
+    loopDepth++;
+    ast->S->visit(*this, o);
+    loopDepth--;
     return nullptr;
 }
 
