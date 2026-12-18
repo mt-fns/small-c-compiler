@@ -9,6 +9,7 @@ set(CMAKE_EXPORT_COMPILE_COMMANDS ON)  # for clangd
 add_library(scc STATIC
     src/Checker.cpp
     src/Colour.cpp
+    src/Emitter.cpp
     src/ErrorReporter.cpp
     src/Position.cpp
     src/Parser.cpp
@@ -91,3 +92,7 @@ target_compile_definitions(parser_tests PRIVATE TESTS_DIR="${CMAKE_SOURCE_DIR}/t
 
 add_executable(checker_tests tests/checker/checker_tests.cpp)
 target_link_libraries(checker_tests PRIVATE scc)
+
+add_executable(codegen_tests tests/codegen/codegen_tests.cpp)
+target_link_libraries(codegen_tests PRIVATE scc)
+target_compile_definitions(codegen_tests PRIVATE SCC_RUNTIME="${CMAKE_SOURCE_DIR}/runtime/runtime.c")
