@@ -1,162 +1,102 @@
 # Small C Compiler
 
-The subset of C that **scc** recognises is defined by the EBNF grammar below:
+**scc** compiles Small C, a subset of C, into LLVM IR, and builds a native program from it with clang.
 
-```ebnf
-Grammar::Syntactic::SmallC
+- Grammar: [EBNF.md](EBNF.md)
+- Type rules and error codes: [TYPE_RULES.md](TYPE_RULES.md)
 
-+Syntax::TopLevel
+## Requirements
 
-top-level       ::= { top-level-elem }
+- CMake 3.20 or later
+- A C++20 compiler, such as g++ 11 or clang 14
+- clang 14 (to build programs from the generated IR)
 
-top-level-elem  ::= fun-definition | decl-stmt
+On Ubuntu 22.04:
 
-+Syntax::Functions
-
-fun-definition  ::= fun-signature compound-stmt
-
-fun-signature   ::= tyy-decl identifier '(' [ tyyid-pair-list ] ')'
-
-+Syntax::Declarations
-
-decl-stmt       ::= tyy-decl init-list ';'
-
-init-list       ::= init-decl { ',' init-decl }
-
-init-decl       ::= declarator [ '=' initialiser ]
-
-declarator      ::= identifier [ '[' [ int-const ] ']' ]
-
-initialiser     ::= expression
-                  | '{' expr-list '}'
-
-+Syntax::Statements
-
-compound-stmt   ::= '{' { decl-stmt } { statement } '}'
-
-statement       ::= compound-stmt
-                  | if-stmt
-                  | for-stmt
-                  | while-stmt
-                  | break-stmt
-                  | continue-stmt
-                  | return-stmt
-                  | expr-stmt
-
-if-stmt         ::= kw-if '(' expression ')' statement [ kw-else statement ]
-
-for-stmt        ::= kw-for '(' [ expression ] ';' [ expression ] ';' [ expression ] ')' statement
-
-while-stmt      ::= kw-while '(' expression ')' statement
-
-break-stmt      ::= kw-break ';'
-
-continue-stmt   ::= kw-continue ';'
-
-return-stmt     ::= kw-return [ expression ] ';'
-
-expr-stmt       ::= [ expression ] ';'
-
-+Syntax::Expression
-
-expr-list       ::= expression { ',' expression }
-
-expression      ::= assign-expr
-
-assign-expr     ::= logor-expr [ '=' assign-expr ]
-
-+Syntax::Binary-Expression
-
-logor-expr      ::= logand-expr { "||" logand-expr }
-
-logand-expr     ::= eqop-expr { "&&" eqop-expr }
-
-eqop-expr       ::= relop-expr { ( "==" | "!=" ) relop-expr }
-
-relop-expr      ::= add-expr { ( '<' | "<=" | '>' | ">=" ) add-expr }
-
-add-expr        ::= mult-expr { ( '+' | '-' ) mult-expr }
-
-mult-expr       ::= unary { ( '*' | '/' ) unary }
-
-+Syntax::Unary-Expression
-
-unary           ::= '+' unary
-                  | '-' unary
-                  | '!' unary
-                  | primary
-
-+Syntax::Primary
-
-primary         ::= prim-expr
-                  | prim-ident
-                  | prim-literal
-
-prim-expr       ::= '(' expression ')'
-
-prim-ident      ::= identifier [ '(' [ expr-list ] ')' | '[' expression ']' ]
-
-prim-literal    ::= int-const | float-const | str-const
-
-+Syntax::Types
-
-tyyid-pair-list ::= tyyid-pair { ',' tyyid-pair }
-
-tyyid-pair      ::= tyy-decl declarator
-
-tyy-decl        ::= kw-void
-                  | kw-int
-                  | kw-float
-
-Grammar::Lexical::SmallC
-
-+Lexical::Keywords
-
-kw-break        ::= "break"
-kw-continue     ::= "continue"
-kw-else         ::= "else"
-kw-float        ::= "float"
-kw-for          ::= "for"
-kw-if           ::= "if"
-kw-int          ::= "int"
-kw-return       ::= "return"
-kw-void         ::= "void"
-kw-while        ::= "while"
-
-+Lexical::LiteralTokens
-
-int-const       ::= digit { digit }
-
-float-const     ::= [ int-const ] '.' int-const
-
-str-const       ::= '"' { character } '"'
-
-identifier      ::= ( letter | '_' ) { letter | digit | '_' }
-
-letter          ::= 'a' | 'b' | ... | 'z' | 'A' | 'B' | ... | 'Z'
-
-digit           ::= '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | '8' | '9'
-
-character       ::= printable | char-escape
-
-printable       ::= ' ' | '!' | '#' | ... | '|' | '}' | '~'
-
-char-escape     ::= '\' escapable
-
-escapable       ::= 'n' | 'a' | 'b' | 't' | 'f' | 'r' | 'v' | '\' | "'" | '"' | '?' | '0'
-
-comment         ::= "//" { any-char } "\n"
-                  | "/*" { any-char } "*/"
+```sh
+sudo apt install build-essential cmake clang
 ```
 
-### EBNF Notation
+The compiler writes LLVM 14 IR with typed pointers (`i32*`). LLVM 17 and later reject it, so use clang 14.
 
-- Enclosed within two ?s is a global capture, it does not mean optional. It means 'I am writing a free-style sentence'.
-- Enclosed within { and } means : repeat at least zero times
-- Enclosed within [ and ] means : this is optional
-- Enclosed within ( and ) means : this is a group
-- | means alternation.
-Every left-hand-side denotes a rule name. They are assinged to by ::=.
+## Build
 
-Taken from: 
-https://gist.github.com/Chubek/52884d1fa766fa16ae8d8f226ba105ad
+From the repository root:
+
+```sh
+cmake -S . -B build
+cmake --build build
+```
+
+This builds the compiler, `build/compiler`, and the test programs.
+
+## Compile and run a program
+
+```sh
+./build/compiler examples/hello_gcd.c -o hello_gcd
+./hello_gcd
+```
+
+This writes `examples/hello_gcd.ll` (the LLVM IR) and builds the `hello_gcd` program from it.
+Without `-o`, the compiler only writes the `.ll` file.
+
+The program's exit code is the value `main` returns.
+
+## See each stage
+
+Add these flags to see what the compiler produces at each stage:
+
+| Flag | Shows |
+| --- | --- |
+| `--tokens` | every token the scanner reads |
+| `--ast` | the AST after type checking: types, `i2f` conversions, renamed operators, and what each name refers to |
+| `--ll` | the generated LLVM IR |
+| `--all` | all three |
+| `--recognise` | only checks the syntax, with the recogniser |
+
+For example:
+
+```sh
+./build/compiler --ast --ll examples/hello_gcd.c
+```
+
+## Run the tests
+
+After building:
+
+```sh
+./build/parser_tests
+./build/checker_tests
+./build/codegen_tests
+tests/recogniser/run_tests.sh
+```
+
+To run only some tests, pass part of their names, e.g. `./build/checker_tests binary calls`.
+
+## Built-in functions
+
+Every program can use these, without declaring them:
+
+| Function | Does |
+| --- | --- |
+| `getInt()`, `getFloat()` | read a number from input (0 if there isn't one) |
+| `putInt(i)`, `putIntLn(i)` | print an int |
+| `putFloat(f)`, `putFloatLn(f)` | print a float, e.g. `2.0`, `0.1` |
+| `putBool(b)`, `putBoolLn(b)` | print `true` or `false` |
+| `putString(s)`, `putStringLn(s)` | print a string literal |
+| `putLn()` | print a newline |
+
+The `Ln` versions print a newline after the value.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `src/Scanner.cpp`, `src/Parser.cpp` | turn source text into an AST |
+| `src/Checker.cpp` | identification and type checking |
+| `src/Emitter.cpp` | turns the checked AST into LLVM IR |
+| `src/Visualiser.cpp` | the `--ast` and `--ll` views |
+| `src/compiler.cpp` | the `compiler` command |
+| `runtime/runtime.c` | the built-in functions, linked into every program |
+| `tests/` | tests for each stage |
+| `examples/` | example programs |
