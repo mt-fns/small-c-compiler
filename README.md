@@ -60,6 +60,25 @@ For example:
 ./build/compiler --ast --ll examples/hello_gcd.c
 ```
 
+### Sample `--ast` output
+
+For this program, `average.c`:
+
+```c
+float average(int a, int b) {
+    return (a + b) / 2.0;
+}
+
+int main() {
+    putFloatLn(average(3, 4));
+    return 0;
+}
+```
+
+`./build/compiler --ast average.c` prints:
+
+![Coloured --ast output for average.c: a tree of the program with each expression's type, the i2f conversion and renamed operators the checker added, and links from each name to its declaration](docs/ast-output.svg)
+
 ## Run the tests
 
 After building:
