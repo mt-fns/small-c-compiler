@@ -249,9 +249,14 @@ std::any Checker::visitProgram(Program* ast, std::any o) {
 
 // o carries the enclosing FuncDecl* through every statement
 std::any Checker::visitCompoundStmt(CompoundStmt* ast, std::any o) {
+    // check declarations
+    ast->DL->visit(*this, o);
+    // check statements
+    ast->SL->visit(*this, o);
     return nullptr;
 }
 
+// for cases where nothing needs to be built because there's nothing in the first place
 std::any Checker::visitEmptyCompStmt(EmptyCompStmt* ast, std::any o) {
     return nullptr;
 }
