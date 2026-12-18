@@ -344,10 +344,12 @@ std::any Checker::visitExprStmt(ExprStmt* ast, std::any o) {
     return nullptr;
 }
 
+// potentially might add the behaviour where it errors out on a stmt not reachable
 std::any Checker::visitEmptyStmt(EmptyStmt*, std::any) {
     return nullptr;
 }
 
+// indicates nothingness so exists and does nothing lol
 std::any Checker::visitEmptyStmtList(EmptyStmtList*, std::any) {
     return nullptr;
 }
