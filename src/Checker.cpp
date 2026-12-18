@@ -262,6 +262,16 @@ std::any Checker::visitEmptyCompStmt(EmptyCompStmt* ast, std::any o) {
 }
 
 std::any Checker::visitStmtList(StmtList* ast, std::any o) {
+    for (ASTList<Stmt>* list = ast; !list->isEmpty(); list->getNext()) {
+        Stmt* stmt = list->getHead();
+        stmt->visit(*this, o);
+
+        // case #30: there is still something after a return statement which is not reached
+        if (dynamic_cast<ReturnStmt*>(stmt) && !list->getNext()->isEmpty()) {
+            Stmt* next = list->getNext()->getHead();
+            reporter.reportError(STATEMENTS_NOT_REACHED, "", next->position);
+        }
+    }
     return nullptr;
 }
 
