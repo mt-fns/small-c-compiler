@@ -10,6 +10,7 @@ add_library(scc STATIC
     src/Checker.cpp
     src/Colour.cpp
     src/Emitter.cpp
+    src/Visualiser.cpp
     src/ErrorReporter.cpp
     src/Position.cpp
     src/Parser.cpp
