@@ -300,7 +300,7 @@ std::any Checker::visitForStmt(ForStmt* ast, std::any o) {
         checkCondition(ast->E2.get(), FOR_CONDITIONAL_NOT_BOOLEAN, o);
     }
     ast->E3->visit(*this, o);
-    
+
     loopDepth++;
     ast->S->visit(*this, o);
     loopDepth--;
@@ -308,10 +308,16 @@ std::any Checker::visitForStmt(ForStmt* ast, std::any o) {
 }
 
 std::any Checker::visitBreakStmt(BreakStmt* ast, std::any) {
+    if (loopDepth == 0) {
+        reporter.reportError(BREAK_NOT_IN_LOOP, "", ast->position);
+    }
     return nullptr;
 }
 
 std::any Checker::visitContinueStmt(ContinueStmt* ast, std::any) {
+    if (loopDepth == 0) {
+        reporter.reportError(CONTINUE_NOT_IN_LOOP, "", ast->position);
+    }
     return nullptr;
 }
 
