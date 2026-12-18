@@ -12,3 +12,6 @@ compile_commands.json
 *.a
 *.so
 *.out
+
+# Editor settings
+.vscode/
