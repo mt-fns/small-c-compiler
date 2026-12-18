@@ -21,7 +21,7 @@ runTest() {
         expectedCode=1
     fi
 
-    "$compiler" "$file" > /dev/null
+    "$compiler" --recognise "$file" > /dev/null
     local code=$?
 
     if [ "$code" -eq "$expectedCode" ]; then
