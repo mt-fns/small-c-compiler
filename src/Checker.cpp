@@ -322,6 +322,20 @@ std::any Checker::visitContinueStmt(ContinueStmt* ast, std::any) {
 }
 
 std::any Checker::visitReturnStmt(ReturnStmt* ast, std::any o) {
+    FuncDecl* function = std::any_cast<FuncDecl*>(o);
+    Type* returnType = function->T.get();
+
+    if (ast->E->isEmptyExpr()) {
+        if (!returnType->isVoidType()) {
+            reporter.reportError(INCOMPATIBLE_TYPE_FOR_RETURN, "", ast->position);
+        }
+        return nullptr;
+    }
+
+    ast->E->visit(*this, o);
+    if (returnType->isVoidType() || !coerce(returnType, ast->E)) {
+        reporter.reportError(INCOMPATIBLE_TYPE_FOR_RETURN, "", ast->position);
+    }
     return nullptr;
 }
 
