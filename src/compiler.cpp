@@ -15,6 +15,7 @@
 #include "Source.h"
 #include "SyntaxError.h"
 #include "Token.h"
+#include "Visualiser.h"
 
 #include "ASTs/Program.h"
 
@@ -23,9 +24,12 @@ namespace fs = std::filesystem;
 namespace {
 
 void usage() {
-    std::cout << "\n[Usage: compiler [--tokens] [--recognise] filename.c [-o program]]\n"
+    std::cout << "\n[Usage: compiler [--tokens] [--ast] [--ll] [--all] [--recognise] filename.c [-o program]]\n"
                  "  writes filename.ll; with -o, also builds a program from it with clang\n"
                  "  --tokens     print every token the scanner reads\n"
+                 "  --ast        print the AST after checking: types, i2f nodes, renamed operators, links\n"
+                 "  --ll         print the generated LLVM IR\n"
+                 "  --all        all three of --tokens, --ast and --ll\n"
                  "  --recognise  only check the syntax with the recogniser, as tests/recogniser expects\n";
     std::exit(1);
 }
@@ -53,10 +57,18 @@ int main(int argc, char* argv[]) {
     std::string programFilename;
     bool showTokens = false;
     bool recogniseOnly = false;
+    bool showAst = false;
+    bool showIr = false;
     for (int i = 1; i < argc; i++) {
         std::string arg = argv[i];
         if (arg == "--tokens") {
             showTokens = true;
+        } else if (arg == "--ast") {
+            showAst = true;
+        } else if (arg == "--ll") {
+            showIr = true;
+        } else if (arg == "--all") {
+            showTokens = showAst = showIr = true;
         } else if (arg == "--recognise") {
             recogniseOnly = true;
         } else if (arg == "-o" && i + 1 < argc) {
@@ -114,6 +126,12 @@ int main(int argc, char* argv[]) {
 
     std::cout << colour::note() << "[Running Checker]" << colour::reset() << '\n';
     Checker(reporter).check(program.get());
+    if (showAst) {
+        // shown even with type errors
+        std::cout << '\n' << colour::note() << "[Decorated AST]" << colour::reset() << '\n';
+        visualiser::printAst(program.get());
+        std::cout << '\n';
+    }
     if (reporter.getNumErrors() != 0) {
         fail("type errors");
     }
@@ -123,6 +141,11 @@ int main(int argc, char* argv[]) {
     std::string ir = Emitter().emit(program.get());
     std::ofstream(llFilename) << ir;
     std::cout << "Wrote " << llFilename << '\n';
+    if (showIr) {
+        std::cout << '\n' << colour::note() << "[LLVM IR]" << colour::reset() << '\n';
+        visualiser::printIr(ir);
+        std::cout << '\n';
+    }
 
     if (!programFilename.empty()) {
         std::string command = "clang -Wno-override-module " + shellQuote(llFilename) + " " + shellQuote(SCC_RUNTIME) +
