@@ -359,20 +359,22 @@ std::any Checker::visitEmptyExpr(EmptyExpr* ast, std::any) {
     return setType(ast, StdEnvironment::errorType());
 }
 
-std::any Checker::visitIntExpr(IntExpr* ast, std::any) {
-    return setType(ast, StdEnvironment::intType());
+std::any Checker::visitIntExpr(IntExpr* ast, std::any o) {
+    // A literal visitor returns its type; the expression node owns the type
+    // annotation used by the remaining checker and the code generator.
+    return setType(ast, typeOf(ast->IL->visit(*this, o)));
 }
 
-std::any Checker::visitFloatExpr(FloatExpr* ast, std::any) {
-    return setType(ast, StdEnvironment::floatType());
+std::any Checker::visitFloatExpr(FloatExpr* ast, std::any o) {
+    return setType(ast, typeOf(ast->FL->visit(*this, o)));
 }
 
 std::any Checker::visitBooleanExpr(BooleanExpr* ast, std::any) {
     return setType(ast, StdEnvironment::booleanType());
 }
 
-std::any Checker::visitStringExpr(StringExpr* ast, std::any) {
-    return setType(ast, StdEnvironment::stringType());
+std::any Checker::visitStringExpr(StringExpr* ast, std::any o) {
+    return setType(ast, typeOf(ast->SL->visit(*this, o)));
 }
 
 std::any Checker::visitUnaryExpr(UnaryExpr* ast, std::any o) {
@@ -392,12 +394,19 @@ std::any Checker::visitUnaryExpr(UnaryExpr* ast, std::any o) {
         return setType(ast, t);
     }
 
-    if (!t->isBooleanType()) {
-        reporter.reportError(INCOMPATIBLE_TYPE_FOR_UNARY_OPERATOR, op, ast->position);
-        return setType(ast, StdEnvironment::errorType());
+    if (op == "!") {
+        if (!t->isBooleanType()) {
+            reporter.reportError(INCOMPATIBLE_TYPE_FOR_UNARY_OPERATOR, op, ast->position);
+            return setType(ast, StdEnvironment::errorType());
+        }
+        ast->O->spelling = "i!";
+        return setType(ast, StdEnvironment::booleanType());
     }
-    ast->O->spelling = "i!";
-    return setType(ast, StdEnvironment::booleanType());
+
+    // The grammar currently admits only +, - and !. Keep malformed ASTs from
+    // silently treating an unknown operator as logical negation.
+    reporter.reportError(INCOMPATIBLE_TYPE_FOR_UNARY_OPERATOR, op, ast->position);
+    return setType(ast, StdEnvironment::errorType());
 }
 
 std::any Checker::visitBinaryExpr(BinaryExpr* ast, std::any o) {
@@ -698,31 +707,39 @@ std::any Checker::visitBooleanLiteral(BooleanLiteral*, std::any) {
 }
 
 std::any Checker::visitIntLiteral(IntLiteral*, std::any) {
-    return nullptr;
+    return StdEnvironment::intType();
 }
 
 std::any Checker::visitFloatLiteral(FloatLiteral*, std::any) {
-    return nullptr;
+    return StdEnvironment::floatType();
 }
 
 std::any Checker::visitStringLiteral(StringLiteral*, std::any) {
-    return nullptr;
+    return StdEnvironment::stringType();
 }
 
 std::any Checker::visitOperator(Operator*, std::any) {
     return nullptr;
 }
 
-// checkVariable
+// A scalar variable has its declared type. Arrays are only valid here when the
+// whole array is being passed as an argument; functions are never variables.
 std::any Checker::visitSimpleVar(SimpleVar* ast, std::any o) {
     ast->I->visit(*this, o);
     Decl* d = declOf(ast);
     if (!d) {
         return setType(ast, StdEnvironment::errorType());
     }
-    if (d->isFuncDecl() || (d->T->isArrayType() && !isWholeArgument(ast))) {
+
+    if (d->isFuncDecl()) {
         reporter.reportError(ARRAY_FUNCTION_AS_SCALAR, ast->I->spelling, ast->position);
         return setType(ast, StdEnvironment::errorType());
     }
+
+    if (d->T->isArrayType() && !isWholeArgument(ast)) {
+        reporter.reportError(ARRAY_FUNCTION_AS_SCALAR, ast->I->spelling, ast->position);
+        return setType(ast, StdEnvironment::errorType());
+    }
+
     return setType(ast, d->T.get());
 }
