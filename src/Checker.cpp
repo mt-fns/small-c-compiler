@@ -249,49 +249,107 @@ std::any Checker::visitProgram(Program* ast, std::any o) {
 
 // o carries the enclosing FuncDecl* through every statement
 std::any Checker::visitCompoundStmt(CompoundStmt* ast, std::any o) {
+    // check declarations
+    ast->DL->visit(*this, o);
+    // check statements
+    ast->SL->visit(*this, o);
     return nullptr;
 }
 
+// for cases where nothing needs to be built because there's nothing in the first place
 std::any Checker::visitEmptyCompStmt(EmptyCompStmt* ast, std::any o) {
     return nullptr;
 }
 
 std::any Checker::visitStmtList(StmtList* ast, std::any o) {
+    for (ASTList<Stmt>* list = ast; !list->isEmpty(); list->getNext()) {
+        Stmt* stmt = list->getHead();
+        stmt->visit(*this, o);
+
+        // case #30: there is still something after a return statement which is not reached
+        if (dynamic_cast<ReturnStmt*>(stmt) && !list->getNext()->isEmpty()) {
+            Stmt* next = list->getNext()->getHead();
+            reporter.reportError(STATEMENTS_NOT_REACHED, "", next->position);
+        }
+    }
     return nullptr;
 }
 
+// supports only one if and one else (else can be an empty statement)
 std::any Checker::visitIfStmt(IfStmt* ast, std::any o) {
+    checkCondition(ast->E.get(), IF_CONDITIONAL_NOT_BOOLEAN, o);
+    ast->S1->visit(*this, o);
+    ast->S2->visit(*this, o);
     return nullptr;
 }
 
 std::any Checker::visitWhileStmt(WhileStmt* ast, std::any o) {
+    checkCondition(ast->E.get(), WHILE_CONDITIONAL_NOT_BOOLEAN, o);
+    loopDepth++;
+    ast->E->visit(*this, o);
+    loopDepth--;
     return nullptr;
 }
 
+// for(;;) is allowed
 std::any Checker::visitForStmt(ForStmt* ast, std::any o) {
+    // E1 can be an empty expr and it will be fine
+    ast->E1->visit(*this, o);
+    // E2 uses the return val -> should be a bool
+    if (!ast->E2->isEmptyExpr()) {
+        checkCondition(ast->E2.get(), FOR_CONDITIONAL_NOT_BOOLEAN, o);
+    }
+    ast->E3->visit(*this, o);
+
+    loopDepth++;
+    ast->S->visit(*this, o);
+    loopDepth--;
     return nullptr;
 }
 
 std::any Checker::visitBreakStmt(BreakStmt* ast, std::any) {
+    if (loopDepth == 0) {
+        reporter.reportError(BREAK_NOT_IN_LOOP, "", ast->position);
+    }
     return nullptr;
 }
 
 std::any Checker::visitContinueStmt(ContinueStmt* ast, std::any) {
+    if (loopDepth == 0) {
+        reporter.reportError(CONTINUE_NOT_IN_LOOP, "", ast->position);
+    }
     return nullptr;
 }
 
 std::any Checker::visitReturnStmt(ReturnStmt* ast, std::any o) {
+    FuncDecl* function = std::any_cast<FuncDecl*>(o);
+    Type* returnType = function->T.get();
+
+    if (ast->E->isEmptyExpr()) {
+        if (!returnType->isVoidType()) {
+            reporter.reportError(INCOMPATIBLE_TYPE_FOR_RETURN, "", ast->position);
+        }
+        return nullptr;
+    }
+
+    ast->E->visit(*this, o);
+    if (returnType->isVoidType() || !coerce(returnType, ast->E)) {
+        reporter.reportError(INCOMPATIBLE_TYPE_FOR_RETURN, "", ast->position);
+    }
     return nullptr;
 }
 
 std::any Checker::visitExprStmt(ExprStmt* ast, std::any o) {
+    ast->E->visit(*this, o);
     return nullptr;
 }
 
+// potentially might add the behaviour where it errors out on a stmt not reachable
 std::any Checker::visitEmptyStmt(EmptyStmt*, std::any) {
     return nullptr;
 }
 
+// indicates nothingness so exists and does nothing lol
 std::any Checker::visitEmptyStmtList(EmptyStmtList*, std::any) {
     return nullptr;
 }
