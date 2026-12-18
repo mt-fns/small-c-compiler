@@ -85,6 +85,7 @@ target_compile_options(scc PUBLIC -Wall -Wextra -Wpedantic)
 
 add_executable(compiler src/compiler.cpp)
 target_link_libraries(compiler PRIVATE scc)
+target_compile_definitions(compiler PRIVATE SCC_RUNTIME="${CMAKE_SOURCE_DIR}/runtime/runtime.c")
 
 add_executable(parser_tests tests/parser/parser_tests.cpp)
 target_link_libraries(parser_tests PRIVATE scc)
