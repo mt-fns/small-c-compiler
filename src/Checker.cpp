@@ -284,6 +284,10 @@ std::any Checker::visitIfStmt(IfStmt* ast, std::any o) {
 }
 
 std::any Checker::visitWhileStmt(WhileStmt* ast, std::any o) {
+    checkCondition(ast->E.get(), WHILE_CONDITIONAL_NOT_BOOLEAN, o);
+    loopDepth++;
+    ast->E->visit(*this, o);
+    loopDepth--;
     return nullptr;
 }
 
